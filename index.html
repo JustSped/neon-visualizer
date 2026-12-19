@@ -827,6 +827,31 @@ function animEyes(M){
     const k=H/1.68;e.glow.scale.setScalar((.045+bs*.09)*k);e.core.scale.setScalar((.014+bs*.012)*k);
     e.glow.material.color.set(PAL.iris);e.glow.material.opacity=.45+bs*.55;e.core.material.opacity=.5+bs*.5}
 }
+function faceFX(M,w,h,t,kind){
+  const T=m3T,cam=M.camera,pts=[];
+  for(const e of M.eyes){const v=new T.Vector3();e.core.getWorldPosition(v);v.project(cam);if(v.z>1)return;pts.push([(v.x*.5+.5)*w,(-v.y*.5+.5)*h])}
+  if(pts.length<2)return;
+  const fwd=new T.Vector3(0,0,1).applyQuaternion(M.pivot.quaternion),toCam=cam.position.clone().sub(new T.Vector3(0,1.4,0)).normalize();
+  if(fwd.dot(toCam)<.25){M.eyeHist=[];return}
+  const sc=Math.hypot(pts[0][0]-pts[1][0],pts[0][1]-pts[1][1]);if(sc<4)return;
+  const cx=(pts[0][0]+pts[1][0])/2,cy=(pts[0][1]+pts[1][1])/2+sc*.35,close=kind==='m3dClose',k=close?1:.65,live=isLive();
+  M.eyeHist=M.eyeHist||[];M.eyeHist.unshift(pts.map(q=>q.slice()));if(M.eyeHist.length>9)M.eyeHist.pop();
+  l.save();l.globalCompositeOperation='lighter';l.lineCap='round';
+  if(live&&(glitch>.3||(M.hype||0)>.3)){const a=Math.max(glitch,M.hype||0);l.strokeStyle=PAL.ledA;l.lineWidth=Math.max(1,sc*.02);
+    for(let i=0;i<36;i++){const ang=i/36*Math.PI*2+t*.3,r0=sc*(2.3+((i*7)%5)*.25),r1=r0+sc*(1.5+((i*3)%4)*.8);l.globalAlpha=a*.45;l.beginPath();l.moveTo(cx+Math.cos(ang)*r0,cy+Math.sin(ang)*r0);l.lineTo(cx+Math.cos(ang)*r1,cy+Math.sin(ang)*r1);l.stroke()}}
+  if(bs>.05){l.strokeStyle=PAL.accent;l.globalAlpha=bs*.55;l.lineWidth=Math.max(1,sc*.035*bs);l.beginPath();l.arc(cx,cy,sc*(1.4+(1-bs)*2.6),0,7);l.stroke()}
+  const H=M.eyeHist;for(let e=0;e<2;e++){l.strokeStyle=PAL.iris;for(let j=1;j<H.length;j++){l.globalAlpha=(1-j/H.length)*.55;l.lineWidth=sc*.07*(1-j/H.length)*k+.5;l.beginPath();l.moveTo(H[j-1][e][0],H[j-1][e][1]);l.lineTo(H[j][e][0],H[j][e][1]);l.stroke()}}
+  for(const [x,y] of pts){
+    const L=sc*(1+bs*3)*k,th=Math.max(1.5,sc*.05*k);
+    const gr=l.createLinearGradient(x-L,0,x+L,0);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(.42,PAL.iris);gr.addColorStop(.5,'#ffffff');gr.addColorStop(.58,PAL.iris);gr.addColorStop(1,'rgba(0,0,0,0)');
+    l.globalAlpha=.35+bs*.65;l.fillStyle=gr;l.fillRect(x-L,y-th/2,L*2,th);l.fillRect(x-L*.35,y-th*1.2,L*.7,th*2.4);
+    l.save();l.translate(x+sc*.2,y-sc*.17);l.rotate(t*1.8);l.fillStyle='#fff';l.globalAlpha=.5+bs*.5;const r=sc*(.05+bs*.16)*k;
+    l.beginPath();for(let i=0;i<8;i++){const a=i*Math.PI/4,q=i%2?r*.25:r;l.lineTo(Math.cos(a)*q,Math.sin(a)*q)}l.closePath();l.fill();l.restore();
+    l.strokeStyle=PAL.accent;l.globalAlpha=(.35+bs*.6)*k;l.lineWidth=Math.max(1,sc*.035);
+    for(let i=0;i<2;i++){const ox=x+(i?-.03:.06)*sc*(x<cx?1:-1);l.beginPath();l.moveTo(ox,y+sc*.17);l.lineTo(ox-sc*.04*(x<cx?1:-1),y+sc*(.32+bs*.08));l.stroke()}
+  }
+  l.restore();
+}
 function buildBooth(M){
   const T=m3T,g=new T.Group(),dark=new T.MeshStandardMaterial({color:0x111114,roughness:.5,metalness:.6});
   const top=new T.Mesh(new T.BoxGeometry(1.15,.05,.4),dark);top.position.set(0,.815,.36);g.add(top);
@@ -890,7 +915,7 @@ function scene3D(w,h,t,dt,kind){
   else if(kind==='m3dOrbit'){cam.fov=32;const a=t*.5,d=3.3/Math.min(1,asp/.75);cam.position.set(Math.sin(a)*d,1.1+Math.sin(t*.4)*.3,Math.cos(a)*d);cam.lookAt(0,.85,0)}
   else{cam.fov=30-bs*1.5;const d=3.5/Math.min(1,asp/.6);cam.position.set(Math.sin(t*.2)*.4,.9,d);cam.lookAt(0,.82,0)}
   cam.updateProjectionMatrix();
-  try{M.renderer.render(M.scene,cam);l.save();l.shadowColor=PAL.ledA;l.shadowBlur=Math.min(30,(6+bs*20)*w/600);l.drawImage(M.canvas,0,0,w,h);l.restore()}catch(e){}
+  try{M.renderer.render(M.scene,cam);l.save();l.shadowColor=PAL.ledA;l.shadowBlur=Math.min(30,(6+bs*20)*w/600);l.drawImage(M.canvas,0,0,w,h);l.restore();if(M.dance&&M.eyes&&M.eyes.length)faceFX(M,w,h,t,kind)}catch(e){}
 }
 $('m3f').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f){try{localStorage.removeItem('ndv-nodefault3d')}catch(e){}load3D(f,true)}});
 $('m3X').addEventListener('click',()=>{try{localStorage.setItem('ndv-nodefault3d','1')}catch(e){}dispose3D();scene=pic?'pic':'eyes';$('m3X').hidden=true;$('m3B').firstChild.textContent='3D model';idbSet('model',null);setMsg('3D model removed.')});
