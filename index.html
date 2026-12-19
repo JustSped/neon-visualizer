@@ -745,7 +745,7 @@ async function load3D(file,save){
   setMsg('Loading 3D tools…');
   try{if(!T3){const [THREE,G,V]=await Promise.all([import('three'),import(LIB3.gl),import(LIB3.vrm)]);T3={THREE,GLTFLoader:G.GLTFLoader,V}}}
   catch(e){setMsg("The 3D tools couldn't load: "+e.message);return}
-  const {THREE,GLTFLoader,V}=T3;setMsg('Opening '+(file.name||'your model')+'…');
+  const {THREE,GLTFLoader,V}=T3;m3T=THREE;setMsg('Opening '+(file.name||'your model')+'…');
   const url=URL.createObjectURL(file),loader=new GLTFLoader();loader.register(p=>new V.VRMLoaderPlugin(p));
   let gltf;try{gltf=await loader.loadAsync(url)}catch(e){URL.revokeObjectURL(url);setMsg("That model couldn't be opened. Use a .glb or .vrm file.");return}
   URL.revokeObjectURL(url);dispose3D();
@@ -761,10 +761,41 @@ async function load3D(file,save){
   root.scale.multiplyScalar(k);root.position.set(-ctr.x*k,-box.min.y*k,-ctr.z*k);
   const camera=new THREE.PerspectiveCamera(30,1,.01,100);camera.position.set(0,.9,3.4);
   if(vrm?.lookAt)vrm.lookAt.target=camera;
-  m3={THREE,renderer,scene:scn,camera,root,pivot,vrm,canvas,key,rim,hemi,blink:2,blinkV:0,w:0,h:0};
+  const dance=vrm?null:setupDance(root);
+  m3={THREE,renderer,scene:scn,camera,root,pivot,vrm,dance,canvas,key,rim,hemi,blink:2,blinkV:0,w:0,h:0};
   scene='m3d';fadeT=0;$('m3X').hidden=false;$('m3B').firstChild.textContent='Change 3D';
-  setMsg((vrm?'VRM character loaded: it dances, blinks and lip-syncs.':'3D model loaded: it bounces and turns to the beat (it has no skeleton, so no blinking or lip-sync).')+' Tap Demo or play a song.');
+  setMsg((vrm?'VRM character loaded: she dances, blinks and lip-syncs.':dance?'3D character loaded with auto-dance: arms, head, body and knees move to the beat.':'3D model loaded: it bounces and turns to the beat (it isn\'t standing, so it can\'t dance).')+' Tap Demo or play a song.');
   if(save)idbSet('model',file);
+}
+const DANCE_GLSL=`uniform vec3 uOff;uniform float uH;uniform vec4 uD1;uniform vec4 uD2;
+mat3 rX(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);}
+mat3 rY(float a){float c=cos(a),s=sin(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);}
+mat3 rZ(float a){float c=cos(a),s=sin(a);return mat3(c,s,0.,-s,c,0.,0.,0.,1.);}
+void dance(inout vec3 p,inout vec3 n){
+  vec3 q=p-uOff;float h=q.y/uH,ax=abs(q.x)/uH,side=q.x>0.?1.:-1.;
+  float wF=smoothstep(.105,.12,ax)*smoothstep(.36,.44,h)*(1.-smoothstep(.57,.63,h));
+  if(wF>0.){vec3 el=vec3(side*.13*uH,.6*uH,0.);mat3 F=rZ((side>0.?uD1.x:-uD1.y)*wF)*rX(-(side>0.?uD2.z:uD2.w)*wF);q=el+F*(q-el);n=F*n;}
+  float wT=smoothstep(.5,.78,h);mat3 T=rY(uD2.x*wT);q=T*q;n=T*n;
+  float wH=smoothstep(.77,.8,h);if(wH>0.){vec3 hp=vec3(0.,.785*uH,0.);mat3 Hm=rX(uD1.z*wH)*rZ(uD1.w*wH);q=hp+Hm*(q-hp);n=Hm*n;}
+  q.y-=uD2.y*uH*smoothstep(.08,.5,h);
+  p=q+uOff;
+}`;
+function setupDance(root){
+  const meshes=[];root.traverse(o=>{if(o.isMesh)meshes.push(o)});
+  if(meshes.length!==1||meshes[0].isSkinnedMesh)return null;
+  const m=meshes[0],geo=m.geometry;geo.computeBoundingBox();const bb=geo.boundingBox,sz=bb.getSize(new m3T.Vector3());
+  if(!(sz.y>sz.x*1.6&&sz.y>sz.z*2.2))return null;
+  const U={uOff:{value:new m3T.Vector3((bb.min.x+bb.max.x)/2,bb.min.y,(bb.min.z+bb.max.z)/2)},uH:{value:sz.y},uD1:{value:new m3T.Vector4()},uD2:{value:new m3T.Vector4()}};
+  (Array.isArray(m.material)?m.material:[m.material]).forEach(mat=>{
+    mat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,U);sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\n'+DANCE_GLSL+'\n').replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nvec3 dP=vec3(position);dance(dP,objectNormal);').replace('#include <begin_vertex>','vec3 transformed=dP;')};
+    mat.customProgramCacheKey=()=>'ndv-dance';mat.needsUpdate=true});
+  m.frustumCulled=false;return U;
+}
+let m3T=null;
+function animDance(M,live){
+  const D=M.dance,en=Math.min(1,mid*2.2),s=Math.sin(phase),s2=Math.sin(phase*2),amp=live?1:.2;
+  const aL=((s+1)/2)*(.55+en*.7)*amp+bs*.2,aR=((1-s)/2)*(.55+en*.7)*amp+bs*.2;
+  D.uD1.value.set(aL*.7,aR*.7,(s2*.08+bs*.1)*amp,s*.07*amp);D.uD2.value.set(s*.2*amp,bs*.035,.3+aL*1.1,.3+aR*1.1);
 }
 function animVRM(M,dt,live){
   const v=M.vrm,b=n=>{try{return v.humanoid.getNormalizedBoneNode(n)}catch(e){return null}},en=Math.min(1,mid*2.2),s=Math.sin(phase),s2=Math.sin(phase*2),amp=live?1:.25;
@@ -784,7 +815,7 @@ function scene3D(w,h,t,dt,kind){
   rays(w,h,t);
   if(M.w!==rw||M.h!==rh){M.renderer.setSize(rw,rh,false);M.w=rw;M.h=rh}
   M.pivot.position.y=hop*.06;M.pivot.rotation.y=Math.sin(phase*.5)*.35*(live?1:.4);M.pivot.rotation.z=Math.sin(phase)*.035;
-  if(M.vrm)animVRM(M,dt,live);else{const q=bs*.05;M.pivot.scale.set(1+q*.5,1-q,1+q*.5)}
+  if(M.vrm)animVRM(M,dt,live);else if(M.dance){animDance(M,live);M.pivot.rotation.y*=.6}else{const q=bs*.05;M.pivot.scale.set(1+q*.5,1-q,1+q*.5)}
   M.rim.color.set(PAL.accent);M.hemi.groundColor.set(PAL.ledB);M.key.intensity=2+bs*1.5;
   const asp=rw/rh;cam.aspect=asp;
   if(kind==='m3dClose'){cam.fov=20-bs*1.5;const a=Math.sin(t*.3)*.3,d=1.25/Math.min(1,asp/.9);cam.position.set(Math.sin(a)*d,1.42,Math.cos(a)*d);cam.lookAt(0,1.4,0)}
@@ -798,7 +829,7 @@ $('m3X').addEventListener('click',()=>{try{localStorage.setItem('ndv-nodefault3d
 idbGet('model').then(f=>{
   if(f)return load3D(f,false);
   let off=false;try{off=localStorage.getItem('ndv-nodefault3d')==='1'}catch(e){}
-  if(!off)fetch('steampunk-girl-lite.glb').then(r=>r.ok?r.blob():null).then(b=>{if(b&&!m3)load3D(new File([b],'steampunk-girl-lite.glb'),false)}).catch(()=>{});
+  if(!off)fetch('steampunk-girl-dancer.glb').then(r=>r.ok?r.blob():null).then(b=>{if(b&&!m3)load3D(new File([b],'steampunk-girl-dancer.glb'),false)}).catch(()=>{});
 });
 
 let last=performance.now(),t0=performance.now();
