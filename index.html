@@ -793,9 +793,13 @@ function scene3D(w,h,t,dt,kind){
   cam.updateProjectionMatrix();
   try{M.renderer.render(M.scene,cam);l.save();l.shadowColor=PAL.ledA;l.shadowBlur=Math.min(30,(6+bs*20)*w/600);l.drawImage(M.canvas,0,0,w,h);l.restore()}catch(e){}
 }
-$('m3f').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)load3D(f,true)});
-$('m3X').addEventListener('click',()=>{dispose3D();scene=pic?'pic':'eyes';$('m3X').hidden=true;$('m3B').firstChild.textContent='3D model';idbSet('model',null);setMsg('3D model removed.')});
-idbGet('model').then(f=>{if(f)load3D(f,false)});
+$('m3f').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f){try{localStorage.removeItem('ndv-nodefault3d')}catch(e){}load3D(f,true)}});
+$('m3X').addEventListener('click',()=>{try{localStorage.setItem('ndv-nodefault3d','1')}catch(e){}dispose3D();scene=pic?'pic':'eyes';$('m3X').hidden=true;$('m3B').firstChild.textContent='3D model';idbSet('model',null);setMsg('3D model removed.')});
+idbGet('model').then(f=>{
+  if(f)return load3D(f,false);
+  let off=false;try{off=localStorage.getItem('ndv-nodefault3d')==='1'}catch(e){}
+  if(!off)fetch('steampunk-girl-lite.glb').then(r=>r.ok?r.blob():null).then(b=>{if(b&&!m3)load3D(new File([b],'steampunk-girl-lite.glb'),false)}).catch(()=>{});
+});
 
 let last=performance.now(),t0=performance.now();
 function frame(now){
