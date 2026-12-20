@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Neon DAW visualizer</title>
-<meta name="claude:search" content="A glowing CRT music-production style visualizer with a VJ screen on top showing an anime girl (or your own picture) that reacts to the beat, above a note roll, waveform, scopes and spectrum. Load a song, play the demo beat, live-code music with Strudel, stream free songs from Audius, listen to a Spotify player through the mic, put your own picture or 3D model on the screen (standing 3D characters become a DJ at a turntable booth), or switch on Milkdrop-style psychedelic backgrounds; the waveform, scopes, spectrum and note roll react to the beat and notes.">
+<meta name="claude:search" content="A glowing CRT music-production style visualizer with a VJ screen on top showing an anime girl (or your own picture) that reacts to the beat, above a note roll, waveform, scopes and spectrum. Sign in with Spotify to search, browse and play your songs (the visualizer hears them through shared tab audio or the mic), put your own picture or 3D model on the screen (standing 3D characters become a DJ at a turntable booth), or switch on Milkdrop-style psychedelic backgrounds; the waveform, scopes, spectrum and note roll react to the beat and notes.">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.min.js"}}</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/rajdhani@5.3.1/latin-500.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/rajdhani@5.3.1/latin-600.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/rajdhani@5.3.1/latin-700.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/share-tech-mono@5.3.1/latin-400.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/rubik-wet-paint@5.3.1/latin-400.css">
 <style>
@@ -33,9 +33,9 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 #play svg{width:22px;height:22px;fill:currentColor;stroke:none}
 .lcd{flex:1 1 260px;display:flex;flex-direction:column;justify-content:center;gap:5px;background:#040405;border:1px solid #1c1c21;border-radius:3px;padding:7px 10px;font:14px/1.25 'Share Tech Mono',ui-monospace,monospace;color:var(--c)}
 .lcd-top{display:flex;gap:12px;align-items:baseline;white-space:nowrap}
-.lcd-top .src{color:var(--dim)}
+.lcd-top .src{color:var(--dim);overflow:hidden;text-overflow:ellipsis;min-width:0}
 .lcd-top .sp{flex:1}
-#tNow{font-size:15px}
+#tNow{font-size:15px;flex:none}
 #msg{color:var(--ink);opacity:.9;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:1.25em;font-size:13px}
 #seek{-webkit-appearance:none;appearance:none;width:100%;height:16px;margin:0;background:transparent;cursor:pointer}
 #seek::-webkit-slider-runnable-track{height:3px;background:linear-gradient(var(--c),var(--c)) 0/var(--p,0%) 100% no-repeat,#24242a}
@@ -58,7 +58,17 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 textarea,input[type=search]{font:15px/1.4 'Share Tech Mono',ui-monospace,Menlo,monospace;color:var(--c);background:#040405;border:1px solid var(--line);border-radius:3px;padding:8px;width:100%}
 textarea{min-height:9em;resize:vertical}
 input[type=search]{flex:1 1 160px;width:auto;min-height:44px}
-.panel button:not(.ghost):not([data-close]){background:var(--c);color:#000;border-color:var(--c)}
+.steps{margin:0;padding-left:1.2em;display:grid;gap:6px;font-size:14px}.steps code{font:13px 'Share Tech Mono',monospace;color:var(--c);word-break:break-all}
+.tabs button{min-height:36px}
+.tracks{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.tracks button{width:100%;justify-content:flex-start;gap:10px;text-transform:none;letter-spacing:0;font:600 15px/1.2 Rajdhani,sans-serif;background:#111114;padding:4px 8px;min-height:52px;text-align:left}
+.tracks img,.tracks .ph{width:44px;height:44px;border-radius:2px;flex:none;object-fit:cover;background:#222}
+.tracks .tx{display:flex;flex-direction:column;min-width:0;flex:1}.tracks .tx b,.tracks .tx span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tracks .tx span{color:var(--dim);font-weight:500;font-size:13px}
+.tracks .du{color:var(--dim);font:13px 'Share Tech Mono',monospace}
+.panel .tracks button{background:#111114;color:var(--ink);border-color:var(--line)}
+.panel .tracks button.now{border-color:var(--c);color:#fff}
+.dev select{flex:1;min-height:44px;background:#040405;color:var(--ink);border:1px solid var(--line);border-radius:3px;font:15px Rajdhani,sans-serif;padding:0 8px}
+.panel button:not(.ghost):not([data-close]):not(.tracks button){background:var(--c);color:#000;border-color:var(--c)}
 @media (max-width:900px){
   #deck{flex-wrap:wrap;gap:8px;padding:7px}
   .tp{display:flex;gap:8px;flex:1 1 100%;min-width:0}
@@ -77,23 +87,25 @@ input[type=search]{flex:1 1 160px;width:auto;min-height:44px}
 </style>
 <canvas id="gl" aria-label="Audio visualizer"></canvas>
 <div id="bar">
-  <section id="pStrudel" class="panel" hidden>
-    <div class="row hd"><strong>Strudel</strong><span class="sm">Live-code music, then tap Run</span><span class="sp"></span><button class="ghost" data-close>Close</button></div>
-    <div class="row" id="sPre"></div>
-    <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Strudel code"></textarea>
-    <div class="row"><button id="sRun">Run</button><button id="sStop" class="ghost">Stop</button><span class="sp"></span><a href="https://strudel.cc/workshop/getting-started/">Learn Strudel</a></div>
-  </section>
-  <section id="pSpot" class="panel" hidden>
-    <div class="row hd"><strong>Spotify</strong><span class="sm">Play it here, the visualizer listens with your mic</span><span class="sp"></span><button class="ghost" data-close>Close</button></div>
-    <form id="spForm" class="row"><input id="spUrl" type="search" placeholder="Paste a Spotify song link" aria-label="Spotify song link" value="https://open.spotify.com/track/4eZotSCaZungWQrtDnfDzn"><button>Show player</button></form>
-    <div id="spBox"></div>
-    <div class="row"><button id="micB" class="ghost">Listen with mic</button><span id="spNote" class="sm"></span></div>
-  </section>
-  <section id="pAudius" class="panel" hidden>
-    <div class="row hd"><strong>Audius</strong><span class="sm">Free music from independent artists</span><span class="sp"></span><button class="ghost" data-close>Close</button></div>
-    <form id="aForm" class="row"><input id="aQ" type="search" placeholder="Search songs or artists" aria-label="Search Audius"><button>Search</button><button type="button" id="aTrend" class="ghost">Trending</button></form>
-    <div id="aNote" class="sm"></div>
-    <ul id="aList"></ul>
+  <section id="pMusic" class="panel" hidden aria-label="Spotify music browser">
+    <div class="row hd"><strong>Spotify</strong><span class="sm" id="spWho">Browse, search and play your music</span><span class="sp"></span><button id="spOut" class="ghost" hidden>Sign out</button><button class="ghost" data-close>Close</button></div>
+    <div id="spSetup" hidden>
+      <p class="sm">One-time setup (needs your Spotify Premium account):</p>
+      <ol class="steps">
+        <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> and tap <b>Create app</b>.</li>
+        <li>Add this <b>Redirect URI</b>: <code id="spRedir"></code> <button type="button" id="spCopy" class="ghost">Copy</button></li>
+        <li>Tick <b>Web API</b> and <b>Web Playback SDK</b>, save, then copy the app's <b>Client ID</b>.</li>
+      </ol>
+      <form id="spCidForm" class="row"><input id="spCid" type="search" placeholder="Paste the Client ID" aria-label="Spotify Client ID" autocomplete="off" spellcheck="false"><button>Save</button></form>
+    </div>
+    <div id="spLogin" class="row" hidden><button id="spIn">Sign in with Spotify</button><button type="button" id="spCidReset" class="ghost">Change Client ID</button></div>
+    <div id="spMain" hidden>
+      <div class="row tabs" role="tablist"><button class="ghost on" data-tab="search">Search</button><button class="ghost" data-tab="playlists">Playlists</button><button class="ghost" data-tab="liked">Liked</button><button class="ghost" data-tab="recent">Recent</button></div>
+      <form id="spSearch" class="row"><input id="spQ" type="search" placeholder="Songs, artists or albums" aria-label="Search Spotify"><button>Search</button></form>
+      <div id="spNote" class="sm" role="status"></div>
+      <ul id="spList" class="tracks"></ul>
+      <div class="row dev"><label for="spDev" class="sm">Play on</label><select id="spDev" aria-label="Play on device"></select><button type="button" id="spDevR" class="ghost" aria-label="Refresh devices">Refresh</button></div>
+    </div>
   </section>
   <div id="deck">
     <div class="tp">
@@ -101,16 +113,14 @@ input[type=search]{flex:1 1 160px;width:auto;min-height:44px}
       <div class="lcd">
         <div class="lcd-top"><span id="tNow">0:00</span><span class="src" id="lSrc">NO SIGNAL</span><span class="sp"></span><span id="lBpm">--- BPM</span></div>
         <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
-        <div id="msg">Load a song, tap Demo, live-code with Strudel, or stream from Audius. You can also drop a file on the screen.</div>
+        <div id="msg">Tap Spotify to sign in and pick a song.</div>
       </div>
       <button id="hide" aria-label="Hide controls (tap the screen to bring them back)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     </div>
-    <div class="grp" role="group" aria-labelledby="gSrc"><span class="gl" id="gSrc">SOURCE</span><div class="pads">
-      <label class="btn" for="file" data-src="file"><span class="led"></span>Song file<input id="file" type="file" accept="audio/*,video/*"></label>
-      <button id="demo" data-src="demo"><span class="led"></span>Demo</button>
-      <button id="sOpen" data-src="strudel"><span class="led"></span>Strudel</button>
-      <button id="aOpen" data-src="audius"><span class="led"></span>Audius</button>
-      <button id="spOpen" data-src="mic"><span class="led"></span>Spotify</button>
+    <div class="grp" role="group" aria-labelledby="gSrc"><span class="gl" id="gSrc">MUSIC</span><div class="pads">
+      <button id="spOpen" data-src="spotify"><span class="led"></span>Spotify</button>
+      <button id="tabB" data-src="tab"><span class="led"></span>Hear this tab</button>
+      <button id="micB" data-src="mic"><span class="led"></span>Mic</button>
     </div></div>
     <div class="grp" role="group" aria-labelledby="gScr"><span class="gl" id="gScr">SCREEN</span><div class="pads">
       <label class="btn" for="pic" id="picB">Picture<input id="pic" type="file" accept="image/*"></label>
@@ -140,7 +150,7 @@ const PALS=[
 let ti=0;try{ti=+localStorage.getItem('ndv-theme2')||0}catch(e){}
 let PAL=PALS[ti%PALS.length],C=PAL.accent;document.documentElement.style.setProperty('--c',C);
 const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
-const LIB={strudel:'https://unpkg.com/@strudel/web@1.3.0/dist/index.js',bc:'https://unpkg.com/butterchurn@2.6.7/lib/butterchurn.min.js',bcp:'https://unpkg.com/butterchurn-presets@2.4.7/lib/butterchurnPresets.min.js'};
+const LIB={bc:'https://unpkg.com/butterchurn@2.6.7/lib/butterchurn.min.js',bcp:'https://unpkg.com/butterchurn-presets@2.4.7/lib/butterchurnPresets.min.js'};
 let W=0,H=0,S=1,F=14,L=true,gl=null,g2=null,prog=null,U={},texUI=null,texM=null;
 const setMsg=s=>msgEl.textContent=s;
 const loadScript=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('Could not load '+src));document.head.appendChild(s)});
@@ -193,8 +203,7 @@ function size(){
 }
 
 /* ---------- Audio core ---------- */
-let ac=null,outG=null,micStream=null,micSrc=null,micStart=0,spTitle='',an,anL,anR,bus,mediaSrc=null,mode=null,demo=null,title='NO SIGNAL — LOAD A SONG',sub='PATTERN 1',credit=null;
-const media=new Audio();media.preload='auto';media.crossOrigin='anonymous';
+let ac=null,outG=null,micStream=null,micSrc=null,micStart=0,an,anL,anR,bus,mode=null,title='NO SIGNAL — PICK A SONG',sub='SPOTIFY',credit=null;
 let fd=new Float32Array(2048).fill(-140),td=new Float32Array(4096),tl=new Float32Array(1024),tr=new Float32Array(1024),binHz=48000/4096;
 function initAudio(){
   if(ac)return;
@@ -203,217 +212,187 @@ function initAudio(){
   const sp=ac.createChannelSplitter(2);anL=ac.createAnalyser();anR=ac.createAnalyser();anL.fftSize=anR.fftSize=1024;
   outG=ac.createGain();bus.connect(an);an.connect(outG);outG.connect(ac.destination);bus.connect(sp);sp.connect(anL,0);sp.connect(anR,1);
   binHz=ac.sampleRate/an.fftSize;
-  // send anything else that plays into the speakers (Strudel) through the visualizer first
-  const oc=AudioNode.prototype.connect;
-  AudioNode.prototype.connect=function(dest,...r){return oc.call(this,dest===ac.destination&&this!==an&&this!==outG?bus:dest,...r)};
 }
-const isMedia=()=>mode==='file'||mode==='audius';
-function stopAll(){stopMic();stopDemo();if(!media.paused)media.pause();if(sPlaying){try{hush()}catch(e){}sPlaying=false}}
-function useMedia(src,name,m){
-  initAudio();stopAll();
-  if(!mediaSrc){mediaSrc=ac.createMediaElementSource(media);mediaSrc.connect(bus)}
-  if(media.src.startsWith('blob:'))URL.revokeObjectURL(media.src);
-  media.src=src;mode=m;title=name.toUpperCase();ac.resume();resetStats();
-  media.play().then(()=>{playB.innerHTML=PAUSE_I}).catch(()=>{setMsg('Ready — tap ▶ to play');playB.innerHTML=PLAY_I});
-}
-function loadFile(f){if(!f)return;credit=null;sub='AUDIO CLIP';useMedia(URL.createObjectURL(f),f.name.replace(/\.[^.]+$/,''),'file');setMsg('Playing: '+f.name)}
-$('file').addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value=''});
-addEventListener('dragover',e=>e.preventDefault());
-addEventListener('drop',e=>{e.preventDefault();loadFile(e.dataTransfer.files[0])});
-media.addEventListener('ended',()=>{playB.innerHTML=PLAY_I});
-media.addEventListener('error',()=>{if(isMedia())setMsg("That song couldn't be played here. Try an MP3, WAV or M4A.")});
-
-/* ---------- Demo synth (150 BPM, made live) ---------- */
-const mf=m=>440*2**((m-69)/12);
-let noiseBuf=null;
-function noise(){if(!noiseBuf){noiseBuf=ac.createBuffer(1,ac.sampleRate*.5,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}return noiseBuf}
-function env(gn,t,a,d,v){gn.gain.setValueAtTime(0.0001,t);gn.gain.linearRampToValueAtTime(v,t+a);gn.gain.exponentialRampToValueAtTime(.0001,t+a+d)}
-function kick(t){const o=ac.createOscillator(),gn=ac.createGain(),ws=ac.createWaveShaper();
-  const cu=new Float32Array(256);for(let i=0;i<256;i++){const x=i/128-1;cu[i]=Math.tanh(x*3)}ws.curve=cu;
-  o.frequency.setValueAtTime(180,t);o.frequency.exponentialRampToValueAtTime(44,t+.11);env(gn,t,.002,.33,.9);
-  o.connect(ws);ws.connect(gn);gn.connect(demo.out);o.start(t);o.stop(t+.4)}
-function bass(t,m){const o=ac.createOscillator(),f=ac.createBiquadFilter(),gn=ac.createGain();o.type='sawtooth';o.frequency.value=mf(m);
-  f.type='lowpass';f.Q.value=6;f.frequency.setValueAtTime(2200,t);f.frequency.exponentialRampToValueAtTime(180,t+.14);env(gn,t,.003,.15,.32);
-  o.connect(f);f.connect(gn);gn.connect(demo.out);o.start(t);o.stop(t+.2)}
-function hat(t,v){const s=ac.createBufferSource(),f=ac.createBiquadFilter(),gn=ac.createGain(),p=ac.createStereoPanner();
-  s.buffer=noise();f.type='highpass';f.frequency.value=7500;p.pan.value=(Math.random()-.5)*.8;env(gn,t,.001,.05,v);
-  s.connect(f);f.connect(gn);gn.connect(p);p.connect(demo.out);s.start(t);s.stop(t+.08)}
-function clap(t){const s=ac.createBufferSource(),f=ac.createBiquadFilter(),gn=ac.createGain();s.buffer=noise();f.type='bandpass';f.frequency.value=1600;f.Q.value=1.2;
-  env(gn,t,.002,.16,.45);s.connect(f);f.connect(gn);gn.connect(demo.out);gn.connect(demo.send);s.start(t);s.stop(t+.2)}
-function lead(t,m,v){const gn=ac.createGain();env(gn,t,.004,.13,v);
-  for(const det of[-14,14]){const o=ac.createOscillator(),f=ac.createBiquadFilter(),p=ac.createStereoPanner();o.type='sawtooth';o.frequency.value=mf(m);o.detune.value=det;
-    f.type='lowpass';f.frequency.value=3800;f.Q.value=3;p.pan.value=det>0?.85:-.85;o.connect(f);f.connect(p);p.connect(gn);o.start(t);o.stop(t+.2)}
-  gn.connect(demo.out);gn.connect(demo.send)}
-function pad(t,r,c){const gn=ac.createGain();gn.gain.setValueAtTime(.0001,t);gn.gain.linearRampToValueAtTime(.07,t+.3);gn.gain.linearRampToValueAtTime(.0001,t+1.6);gn.connect(demo.out);gn.connect(demo.send);
-  c.slice(0,3).forEach((iv,k)=>{for(const s of[-1,1]){const o=ac.createOscillator(),p=ac.createStereoPanner(),f=ac.createBiquadFilter();o.type='sawtooth';o.frequency.value=mf(r+iv);o.detune.value=s*(8+k*4);f.type='lowpass';f.frequency.value=1600;p.pan.value=s*(.5+k*.2);o.connect(f);f.connect(p);p.connect(gn);o.start(t);o.stop(t+1.65)}})}
-const ROOTS=[57,53,48,55],CH=[[0,3,7,12],[0,4,7,12],[0,4,7,12],[0,4,7,11]];
-function step(s,t){
-  const B=s>>4,bar=B&3,st=s&15;
-  if(st%4===0)kick(t);
-  if(st%4===2)bass(t,ROOTS[bar]-24);
-  if(B>=1&&st%2===1)hat(t,st%4===3?.28:.14);
-  if(B>=1&&(st===4||st===12))clap(t);
-  if(st===0)pad(t,ROOTS[bar],CH[bar]);
-  if(B>=2){const c=CH[bar],n=ROOTS[bar]+12+c[(st*3)%4]+(st>=8?12:0);lead(t,n,st%4===0?.16:.1)}
-}
-function sched(){if(!demo)return;const sp=60/150/4;while(demo.next<ac.currentTime+.12){step(demo.step,demo.next);demo.step++;demo.next+=sp}}
-function startDemo(){
-  initAudio();ac.resume();stopAll();mode='demo';title='DEMO — NEON HARDTEKK (MADE LIVE IN YOUR BROWSER)';sub='PATTERN 1';credit=null;
-  const out=ac.createGain();out.gain.value=.8;out.connect(bus);
-  const send=ac.createGain(),dl=ac.createDelay(1),dr=ac.createDelay(1),fb=ac.createGain(),pl=ac.createStereoPanner(),pr=ac.createStereoPanner();
-  send.gain.value=.4;dl.delayTime.value=.3;dr.delayTime.value=.2;fb.gain.value=.35;pl.pan.value=-1;pr.pan.value=1;
-  send.connect(dl);dl.connect(pl);pl.connect(out);dl.connect(dr);dr.connect(pr);pr.connect(out);dr.connect(fb);fb.connect(dl);
-  demo={out,send,t0:ac.currentTime+.08,next:ac.currentTime+.08,step:0,timer:setInterval(sched,25)};sched();
-  playB.innerHTML=PAUSE_I;setMsg('Demo beat playing — 150 BPM, A minor.');resetStats();
-}
-function stopDemo(){if(!demo)return;clearInterval(demo.timer);const o=demo.out;o.gain.setTargetAtTime(0,ac.currentTime,.03);setTimeout(()=>o.disconnect(),300);demo=null}
-$('demo').addEventListener('click',startDemo);
-
-/* ---------- Strudel (live-coded music) ---------- */
-let sState=0,sPlaying=false,sStart=0;
-const hush=()=>window.hush&&window.hush();
-const PRESETS={
-Rave:`// Edit me, then tap Run. Built-in synths, no downloads.
-setcps(150/60/4)
-stack(
-  note("c1*4").s("sine").decay(.25).sustain(0).gain(1.6),
-  s("white*8").decay(.04).sustain(0).gain("0.12 0.35"),
-  note("<a1 f1 c2 g1>").struct("~ x ~ x ~ x ~ x").s("sawtooth").lpf(700).decay(.14).sustain(0),
-  n("<0 2 4 7>*16").scale("<A4:minor F4:major C4:major G4:major>")
-    .s("supersaw").lpf(2600).decay(.12).sustain(0).gain(.45).room(.3).pan(sine.fast(2))
-)`,
-Acid:`setcps(138/60/4)
-stack(
-  note("c1*4").s("sine").decay(.3).sustain(0).gain(1.6),
-  s("white*16").decay(.02).sustain(0).gain(.18),
-  note("<c2 c2 eb2 g1>*8".add("<0 12>*4")).s("sawtooth")
-    .lpf(sine.range(300,3000).slow(4)).lpq(14).decay(.12).sustain(0).gain(.6)
-)`,
-Chill:`setcps(90/60/4)
-stack(
-  note("c2 ~ ~ c2 ~ ~ c2 ~").s("sine").decay(.4).sustain(0).gain(1.3),
-  note("<[e4,g4,b4] [d4,f4,a4] [c4,e4,g4] [b3,d4,f#4]>").s("triangle").attack(.2).release(1).gain(.5).room(.6),
-  n("0 2 4 6 7 6 4 2").scale("E4:minor").s("square").lpf(1800).decay(.2).sustain(0).gain(.25).delay(.4).pan(sine)
-)`,
-Drums:`// Needs the hosted version (downloads drum samples from GitHub)
-setcps(150/60/4)
-stack(
-  s("bd*4, [~ hh]*4, [~ cp]*2").bank("RolandTR909"),
-  note("<a1 f1 c2 g1>").struct("~ x ~ x ~ x ~ x").s("sawtooth").lpf(800).decay(.15).sustain(0)
-)`};
-$('sPre').innerHTML=Object.keys(PRESETS).map(k=>`<button class="ghost" data-p="${k}">${k}</button>`).join('');
-$('sPre').addEventListener('click',e=>{const k=e.target.dataset.p;if(k)$('code').value=PRESETS[k]});
-$('code').value=PRESETS.Rave;
-async function ensureStrudel(){
-  initAudio();
-  if(sState===2)return true;
-  if(sState===1)return false;
-  sState=1;setMsg('Loading Strudel…');
-  try{
-    await loadScript(LIB.strudel);
-    window.strudel?.setAudioContext?.(ac);
-    const online=await probeNet();
-    await window.initStrudel({
-      prebake:online?async()=>{try{await window.samples('github:tidalcycles/dirt-samples')}catch(e){console.warn('Strudel samples unavailable',e)}}:undefined,
-      onEvalError:e=>setMsg('Strudel error: '+(e?.message||e))
-    });
-    const ready=window.strudel?.initAudioOnFirstClick?.();document.dispatchEvent(new MouseEvent('mousedown'));
-    if(ready)await Promise.race([ready,new Promise(r=>setTimeout(r,8000))]);
-    sState=2;setMsg('Strudel ready.');return true;
-  }catch(e){sState=0;setMsg("Strudel couldn't load: "+e.message);return false}
-}
-document.addEventListener('strudel.log',e=>{const d=e.detail||{};if(d.type==='error'||/error/i.test(d.message||''))setMsg(String(d.message||'Strudel error').slice(0,200))});
-$('sRun').addEventListener('click',async()=>{
+/* ---------- Listening: shared tab audio or the mic ---------- */
+async function listen(kind){
   initAudio();await ac.resume();
-  if(!(await ensureStrudel()))return;
-  stopMic();stopDemo();if(!media.paused)media.pause();
-  try{await (window.evaluate||window.strudel.evaluate)($('code').value);mode='strudel';sPlaying=true;sStart=ac.currentTime;title='STRUDEL — LIVE CODE';sub='LIVE';credit=null;playB.innerHTML=PAUSE_I;resetStats();setMsg('Strudel playing. Change the code and tap Run again to update it live.')}
-  catch(e){setMsg('Strudel error: '+e.message)}
-});
-$('sStop').addEventListener('click',()=>{hush();sPlaying=false;playB.innerHTML=PLAY_I});
-
-/* ---------- Audius (free streaming API) ---------- */
-const AUD='https://api.audius.co/v1',APP='NeonDAWVisualizer';
-let netOK=null;
-async function probeNet(){
-  if(netOK!==null)return netOK;
-  try{const c=new AbortController(),tm=setTimeout(()=>c.abort(),5000);const r=await fetch(AUD+'/tracks/trending?limit=1&app_name='+APP,{signal:c.signal});clearTimeout(tm);netOK=r.ok}catch(e){netOK=false}
-  return netOK;
-}
-const mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
-let aTracks=[];
-async function aLoad(path,label){
-  const note=$('aNote'),list=$('aList');
-  if(!(await probeNet())){note.textContent="Audius can't be reached from inside the Claude app's preview, because the page isn't allowed to connect to other sites there. Host this page yourself (for example on GitHub Pages) and Audius works.";list.innerHTML='';return}
-  note.textContent='Loading '+label+'…';
+  if(micStream&&mode===kind){stopListen();setMsg(kind==='tab'?'Stopped hearing this tab.':'Mic off.');return}
+  let st=null;
   try{
-    const r=await fetch(AUD+path+(path.includes('?')?'&':'?')+'app_name='+APP);const j=await r.json();
-    aTracks=(j.data||[]).filter(t=>t.is_streamable!==false).slice(0,25);
-    list.innerHTML='';
-    for(const [i,t] of aTracks.entries()){
-      const li=document.createElement('li'),b=document.createElement('button'),n=document.createElement('b'),m=document.createElement('span');
-      n.textContent=t.title+' — '+(t.user?.name||'');m.textContent=[mmss(t.duration||0),t.bpm?Math.round(t.bpm)+' BPM':'',t.musical_key||''].filter(Boolean).join(' · ');
-      b.dataset.i=i;b.append(n,m);li.append(b);list.append(li);
+    if(kind==='tab'){
+      if(!navigator.mediaDevices?.getDisplayMedia){setMsg("This browser can't share tab audio. Use Mic instead.");return}
+      st=await navigator.mediaDevices.getDisplayMedia({video:true,audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},preferCurrentTab:true,selfBrowserSurface:'include',systemAudio:'include',surfaceSwitching:'exclude'});
+      st.getVideoTracks().forEach(t=>t.stop());
+      if(!st.getAudioTracks().length){st.getTracks().forEach(t=>t.stop());setMsg('No sound was shared. Tap Hear this tab again, pick this tab and turn on "Also share tab audio".');return}
+    }else{
+      if(!navigator.mediaDevices?.getUserMedia){setMsg("This browser can't use the microphone here.");return}
+      st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
     }
-    note.textContent=aTracks.length?label+' — tap a song to play it. Music by independent artists on Audius.':'No songs found.';
-  }catch(e){note.textContent='Audius error: '+e.message}
+  }catch(e){setMsg(kind==='tab'?'Tab audio wasn\'t shared. Tap Hear this tab and choose this tab with "Also share tab audio" on.':"The microphone isn't allowed. Allow it in your browser's site settings and try again.");return}
+  stopListen();micStream=st;micSrc=ac.createMediaStreamSource(st);micSrc.connect(bus);outG.gain.value=0;
+  mode=kind;micStart=ac.currentTime;resetStats();
+  st.getAudioTracks()[0].addEventListener('ended',()=>{if(micStream===st){stopListen();setMsg('Sharing stopped.')}});
+  setMsg(kind==='tab'?'Hearing this tab directly.'+(SP.playing?'':' Play a song.'):'Listening through the mic. Turn the music up.');
 }
-$('aForm').addEventListener('submit',e=>{e.preventDefault();const q=$('aQ').value.trim();if(q)aLoad('/tracks/search?query='+encodeURIComponent(q)+'&limit=25','Results for "'+q+'"')});
-$('aTrend').addEventListener('click',()=>aLoad('/tracks/trending?limit=25','Trending now'));
-$('aList').addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b)return;const t=aTracks[+b.dataset.i];if(!t)return;
-  sub='AUDIUS';credit='https://audius.co'+(t.permalink||'');
-  useMedia(AUD+'/tracks/'+encodeURIComponent(t.id)+'/stream?app_name='+APP,(t.user?.name||'')+' — '+t.title,'audius');
-  if(t.bpm)bpm=t.bpm;
-  setMsg('');const a=document.createElement('a');a.href=credit;a.textContent=t.title+' by '+(t.user?.name||'artist');msgEl.append('Playing ',a,' on Audius');
-});
-
-/* ---------- Spotify player + microphone listening ---------- */
-const spId=u=>{const m=String(u).match(/track[\/:]([A-Za-z0-9]{22})/);return m?m[1]:null};
-async function showSpotify(){
-  const id=spId($('spUrl').value),box=$('spBox'),note=$('spNote');box.innerHTML='';
-  if(!id){note.textContent="That doesn't look like a Spotify song link.";return}
-  if(!(await probeNet())){note.textContent="Spotify's player can't load inside the Claude app's preview. It works when this page is hosted (for example on GitHub Pages).";return}
-  const f=document.createElement('iframe');f.src='https://open.spotify.com/embed/track/'+id;f.title='Spotify player';f.width='100%';f.height='152';f.style.cssText='border:0;border-radius:12px';f.allow='autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';f.loading='lazy';box.append(f);
-  note.textContent='Press play on the Spotify player, then tap Listen with mic and turn the volume up.';
-  spTitle='';try{const r=await fetch('https://open.spotify.com/oembed?url='+encodeURIComponent('https://open.spotify.com/track/'+id));const j=await r.json();spTitle=j.title||''}catch(e){}
-}
-async function toggleMic(){
-  initAudio();await ac.resume();
-  if(micStream){stopMic();return}
-  if(!navigator.mediaDevices?.getUserMedia){$('spNote').textContent="This browser can't share the microphone here.";return}
-  try{micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
-  catch(e){micStream=null;$('spNote').textContent="The microphone isn't allowed here. Inside the Claude app's preview it's always blocked; in the hosted version, allow mic access when your browser asks.";return}
-  stopDemo();if(!media.paused)media.pause();if(sPlaying){hush();sPlaying=false}
-  micSrc=ac.createMediaStreamSource(micStream);micSrc.connect(bus);outG.gain.value=0;
-  mode='mic';micStart=ac.currentTime;title=((spTitle||'Spotify')+' (via mic)').toUpperCase();sub='MIC';credit=null;resetStats();
-  $('micB').textContent='Stop listening';$('micB').classList.add('on');playB.innerHTML=PAUSE_I;setMsg('Listening through the mic — turn the music up.');
-}
-function stopMic(){
+function stopListen(){
   if(micSrc){micSrc.disconnect();micSrc=null}
   if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}
-  if(outG)outG.gain.value=1;$('micB').textContent='Listen with mic';$('micB').classList.remove('on');
-  if(mode==='mic'){mode=null;playB.innerHTML=PLAY_I}
+  if(outG)outG.gain.value=1;if(mode==='mic'||mode==='tab')mode=null;
 }
-$('spForm').addEventListener('submit',e=>{e.preventDefault();showSpotify()});
-$('micB').addEventListener('click',toggleMic);
-$('spOpen').addEventListener('click',()=>{openPanel('pSpot');if(!$('pSpot').hidden&&!$('spBox').children.length)showSpotify()});
+$('tabB').addEventListener('click',()=>listen('tab'));
+$('micB').addEventListener('click',()=>listen('mic'));
+if(!navigator.mediaDevices?.getDisplayMedia||matchMedia('(pointer:coarse)').matches)$('tabB').hidden=true;
+
+/* ---------- Spotify: sign in, browse, search, play ---------- */
+const SP={cid:'',tok:'',ref:'',exp:0,me:null,webDev:null,player:null,dev:'',playing:false,pos:0,dur:0,at:0,trackId:'',items:[],ctx:null};
+const SPA='https://api.spotify.com/v1',SCOPES='streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state user-library-read playlist-read-private playlist-read-collaborative user-read-recently-played';
+const REDIR=location.origin+location.pathname.replace(/index\.html$/,'');
+const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){return ''}};
+SP.cid=ls('ndv-sp-cid');SP.tok=ls('ndv-sp-tok');SP.ref=ls('ndv-sp-ref');SP.exp=+ls('ndv-sp-exp')||0;
+const b64u=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function saveTok(j){SP.tok=j.access_token;if(j.refresh_token)SP.ref=j.refresh_token;SP.exp=Date.now()+(j.expires_in-60)*1000;ls('ndv-sp-tok',SP.tok);ls('ndv-sp-ref',SP.ref);ls('ndv-sp-exp',String(SP.exp))}
+async function tokenReq(body){const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:SP.cid,...body})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error_description||j.error||('sign-in failed ('+r.status+')'));saveTok(j)}
+async function getTok(){if(!SP.tok)return '';if(Date.now()>SP.exp&&SP.ref){try{await tokenReq({grant_type:'refresh_token',refresh_token:SP.ref})}catch(e){spSignOut();setMsg('Spotify signed you out. Tap Spotify to sign in again.');return ''}}return SP.tok}
+async function signIn(){
+  if(!crypto?.subtle){setMsg('Spotify sign-in needs a secure (https) page.');return}
+  const v=b64u(crypto.getRandomValues(new Uint8Array(48))),ch=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));ls('ndv-sp-ver',v);
+  location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:SP.cid,response_type:'code',redirect_uri:REDIR,code_challenge_method:'S256',code_challenge:ch,scope:SCOPES});
+}
+function spSignOut(){SP.tok=SP.ref='';SP.exp=0;SP.me=null;['ndv-sp-tok','ndv-sp-ref','ndv-sp-exp'].forEach(k=>ls(k,null));try{SP.player?.disconnect()}catch(e){}SP.player=null;SP.webDev=null;SP.playing=false;SP.dur=0;spView()}
+async function api(path,opt={}){
+  const t=await getTok();if(!t)throw new Error('Not signed in');
+  const r=await fetch(path.startsWith('http')?path:SPA+path,{...opt,headers:{Authorization:'Bearer '+t,...(opt.body?{'Content-Type':'application/json'}:{})}});
+  if(r.status===204||r.status===202)return null;const j=await r.json().catch(()=>null);
+  if(!r.ok){const m=j?.error?.message||('Spotify error '+r.status);const e=new Error(r.status===403&&/premium/i.test(m)?'Playing songs needs Spotify Premium.':r.status===404&&/device/i.test(m)?'No active Spotify device. Open Spotify on a device or pick one under Play on.':m);e.status=r.status;throw e}
+  return j;
+}
+function spView(){
+  const signed=!!SP.tok&&!!SP.cid;$('spSetup').hidden=!!SP.cid;$('spLogin').hidden=!SP.cid||signed;$('spMain').hidden=!signed;$('spOut').hidden=!signed;
+  $('spWho').textContent=signed?(SP.me?'Signed in as '+(SP.me.display_name||SP.me.id):'Signed in'):'Browse, search and play your music';
+  $('spRedir').textContent=REDIR;
+}
+$('spCopy').addEventListener('click',()=>{navigator.clipboard?.writeText(REDIR).then(()=>setMsg('Redirect URI copied.'),()=>{})});
+$('spCidForm').addEventListener('submit',e=>{e.preventDefault();const v=$('spCid').value.trim();if(!/^[0-9a-f]{32}$/i.test(v)){setMsg('That Client ID should be 32 letters and numbers.');return}SP.cid=v;ls('ndv-sp-cid',v);spView();setMsg('Saved. Now tap Sign in with Spotify.')});
+$('spCidReset').addEventListener('click',()=>{SP.cid='';ls('ndv-sp-cid',null);spView()});
+$('spIn').addEventListener('click',signIn);
+$('spOut').addEventListener('click',()=>{spSignOut();setMsg('Signed out of Spotify.')});
+$('spOpen').addEventListener('click',()=>{const p=$('pMusic');p.hidden=!p.hidden;if(!p.hidden){spView();if(SP.tok&&!SP.items.length)spTab('recent')}});
+// returning from Spotify's sign-in page
+(async()=>{
+  const q=new URLSearchParams(location.search);
+  if(q.get('code')||q.get('error')){history.replaceState(null,'',REDIR);
+    if(q.get('error')){setMsg('Spotify sign-in was cancelled.');return}
+    try{await tokenReq({grant_type:'authorization_code',code:q.get('code'),redirect_uri:REDIR,code_verifier:ls('ndv-sp-ver')});ls('ndv-sp-ver',null);$('pMusic').hidden=false}
+    catch(e){setMsg("Spotify sign-in didn't finish: "+e.message+'. Check the Redirect URI in your Spotify app matches '+REDIR);return}}
+  if(!SP.tok)return;
+  try{SP.me=await api('/me');spView();setMsg('Signed in to Spotify. Search for a song or open your playlists.');if(!$('pMusic').hidden)spTab('recent');loadSDK();spPoll()}
+  catch(e){if(e.status===401||e.status===400){spSignOut()}setMsg("Couldn't reach Spotify: "+e.message+(location.protocol==='https:'&&/claude|artifact/.test(location.host)?' Spotify works on the hosted site, not inside the Claude preview.':''))}
+})();
+// lists
+const mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+function art(imgs){const im=(imgs||[]).slice(-1)[0]||(imgs||[])[0];return im?im.url:''}
+function showItems(items,note){
+  SP.items=items;const L=$('spList');L.innerHTML='';
+  items.forEach((it,i)=>{const li=document.createElement('li'),b=document.createElement('button');b.dataset.i=i;
+    const src=it.img;if(src){const im=document.createElement('img');im.src=src;im.alt='';im.loading='lazy';b.append(im)}else{const ph=document.createElement('span');ph.className='ph';b.append(ph)}
+    const tx=document.createElement('span');tx.className='tx';const t1=document.createElement('b'),t2=document.createElement('span');t1.textContent=it.name;t2.textContent=it.sub||'';tx.append(t1,t2);b.append(tx);
+    if(it.dur){const du=document.createElement('span');du.className='du';du.textContent=mmss(it.dur/1000);b.append(du)}
+    if(it.kind==='track'&&it.id===SP.trackId)b.classList.add('now');li.append(b);L.append(li)});
+  $('spNote').textContent=note||(items.length?'':'Nothing here.');
+}
+const trk=(t,ctx)=>t&&t.id?{kind:'track',id:t.id,uri:t.uri,name:t.name,sub:(t.artists||[]).map(a=>a.name).join(', '),dur:t.duration_ms,img:art(t.album?.images),ctx}:null;
+async function spTab(tab,extra){
+  document.querySelectorAll('#spMain [data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));$('spSearch').hidden=tab!=='search';
+  $('spNote').textContent='Loading…';
+  try{
+    if(tab==='search'){const q=(extra||$('spQ').value).trim();if(!q){showItems([],'Type a song, artist or album.');return}
+      const j=await api('/search?type=track,playlist,album&limit=20&q='+encodeURIComponent(q));
+      const out=[...(j.tracks?.items||[]).map(t=>trk(t)),...(j.albums?.items||[]).slice(0,5).map(a=>a&&{kind:'album',id:a.id,uri:a.uri,name:a.name,sub:'Album · '+(a.artists||[]).map(x=>x.name).join(', '),img:art(a.images)}),...(j.playlists?.items||[]).filter(Boolean).slice(0,5).map(p=>({kind:'playlist',id:p.id,uri:p.uri,name:p.name,sub:'Playlist · '+(p.owner?.display_name||''),img:art(p.images)}))].filter(Boolean);
+      showItems(out,out.length?'':'No results.')}
+    else if(tab==='playlists'){const j=await api('/me/playlists?limit=50');showItems((j.items||[]).filter(Boolean).map(p=>({kind:'playlist',id:p.id,uri:p.uri,name:p.name,sub:(p.tracks?.total??p.items?.total??'')+' songs',img:art(p.images)})))}
+    else if(tab==='liked'){const j=await api('/me/tracks?limit=50');showItems((j.items||[]).map(x=>trk(x.track)).filter(Boolean))}
+    else if(tab==='recent'){const j=await api('/me/player/recently-played?limit=50');const seen=new Set();showItems((j.items||[]).map(x=>trk(x.track)).filter(t=>t&&!seen.has(t.id)&&seen.add(t.id)),'')}
+  }catch(e){showItems([],e.message)}
+}
+async function openList(it){
+  $('spNote').textContent='Loading '+it.name+'…';
+  try{let tracks=[];
+    if(it.kind==='playlist'){const j=await api('/playlists/'+it.id+'/tracks?limit=100').catch(()=>api('/playlists/'+it.id+'/items?limit=100'));tracks=(j.items||[]).map(x=>trk(x.track||x.item,it.uri))}
+    else{const al=await api('/albums/'+it.id);tracks=(al.tracks?.items||[]).map(t=>trk({...t,album:al},it.uri))}
+    showItems([{kind:'back',name:'← Back',sub:''},...tracks.filter(Boolean)],it.name)}
+  catch(e){$('spNote').textContent=e.message}
+}
+document.querySelectorAll('#spMain [data-tab]').forEach(b=>b.addEventListener('click',()=>spTab(b.dataset.tab)));
+$('spSearch').addEventListener('submit',e=>{e.preventDefault();spTab('search')});
+$('spList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const it=SP.items[+b.dataset.i];if(!it)return;
+  if(it.kind==='back')spTab(document.querySelector('#spMain [data-tab].on')?.dataset.tab||'search');
+  else if(it.kind==='track')playTrack(it);else openList(it)});
+// devices
+async function spDevices(){
+  try{const j=await api('/me/player/devices');const sel=$('spDev'),list=(j.devices||[]).filter(d=>d.id);sel.innerHTML='';
+    if(SP.webDev&&!list.some(d=>d.id===SP.webDev))list.unshift({id:SP.webDev,name:'This browser',type:'Computer'});
+    for(const d of list){const o=document.createElement('option');o.value=d.id;o.textContent=(d.id===SP.webDev?'This browser':d.name)+(d.is_active?' (playing)':'');sel.append(o)}
+    if(!list.length){const o=document.createElement('option');o.value='';o.textContent='No devices yet: open Spotify on your phone or computer';sel.append(o)}
+    const pick=SP.dev&&list.some(d=>d.id===SP.dev)?SP.dev:(list.find(d=>d.is_active)||list.find(d=>d.id===SP.webDev)||list[0]||{}).id||'';sel.value=pick;SP.dev=pick}
+  catch(e){$('spNote').textContent=e.message}
+}
+$('spDev').addEventListener('change',e=>{SP.dev=e.target.value});
+$('spDevR').addEventListener('click',spDevices);
+async function playTrack(it){
+  if(SP.player)try{SP.player.activateElement()}catch(e){}
+  if(!SP.dev)await spDevices();
+  if(!SP.dev){$('spNote').textContent='No device to play on. Open the Spotify app on your phone or computer, then tap Refresh.';return}
+  const body=it.ctx?{context_uri:it.ctx,offset:{uri:it.uri}}:{uris:[it.uri]};
+  try{await api('/me/player/play?device_id='+encodeURIComponent(SP.dev),{method:'PUT',body:JSON.stringify(body)});
+    setNow({id:it.id,name:it.name,sub:it.sub,dur:it.dur,pos:0,playing:true});
+    document.querySelectorAll('#spList button').forEach(b=>b.classList.toggle('now',SP.items[+b.dataset.i]?.id===it.id));
+    if(!micStream)setMsg('Playing '+it.name+'. Tap '+($('tabB').hidden?'Mic':'Hear this tab (or Mic)')+' so the visualizer can hear it.');
+    setTimeout(spPoll,1200)}
+  catch(e){$('spNote').textContent=e.message;setMsg(e.message)}
+}
+function setNow(n){
+  if(n.id&&n.id!==SP.trackId){SP.trackId=n.id;title=(n.name+' — '+n.sub).toUpperCase();sub='SPOTIFY';resetStats()}
+  SP.playing=n.playing;SP.pos=n.pos||0;SP.dur=(n.dur||0)/1000;SP.at=performance.now();playB.innerHTML=SP.playing?PAUSE_I:PLAY_I;
+}
+function spPos(){return SP.dur?Math.min(SP.dur,SP.pos/1000+(SP.playing?(performance.now()-SP.at)/1000:0)):0}
+let pollT=0;
+async function spPoll(){
+  clearTimeout(pollT);if(!SP.tok)return;
+  if(!(SP.player&&SP.dev===SP.webDev&&SP.sdkState)){
+    try{const j=await api('/me/player');if(j&&j.item)setNow({id:j.item.id,name:j.item.name,sub:(j.item.artists||[]).map(a=>a.name).join(', '),dur:j.item.duration_ms,pos:j.progress_ms,playing:j.is_playing});else if(!j){SP.playing=false;playB.innerHTML=PLAY_I}}catch(e){}
+  }
+  pollT=setTimeout(spPoll,document.hidden?15000:4000);
+}
+async function spToggle(){
+  if(!SP.tok){$('pMusic').hidden=false;spView();setMsg('Sign in with Spotify to play songs.');return}
+  try{if(SP.player&&SP.dev===SP.webDev){await SP.player.togglePlayback()}
+    else{await api('/me/player/'+(SP.playing?'pause':'play')+(SP.dev?'?device_id='+encodeURIComponent(SP.dev):''),{method:'PUT'})}
+    SP.pos=spPos()*1000;SP.at=performance.now();SP.playing=!SP.playing;playB.innerHTML=SP.playing?PAUSE_I:PLAY_I}
+  catch(e){setMsg(e.message)}
+}
+async function spSeek(f){if(!SP.dur)return;const ms=Math.round(f*SP.dur*1000);try{if(SP.player&&SP.dev===SP.webDev)await SP.player.seek(ms);else await api('/me/player/seek?position_ms='+ms,{method:'PUT'});SP.pos=ms;SP.at=performance.now()}catch(e){setMsg(e.message)}}
+// play inside this browser (Spotify Web Playback SDK)
+function loadSDK(){
+  if(window.Spotify||document.getElementById('spSdk'))return;
+  window.onSpotifyWebPlaybackSDKReady=()=>{
+    const pl=new Spotify.Player({name:'Neon DAW Visualizer',getOAuthToken:cb=>getTok().then(cb),volume:.85});
+    pl.addListener('ready',({device_id})=>{SP.player=pl;SP.webDev=device_id;if(!SP.dev)SP.dev=device_id;spDevices()});
+    pl.addListener('not_ready',()=>{SP.webDev=null});
+    pl.addListener('player_state_changed',st=>{SP.sdkState=st;if(!st)return;const t=st.track_window?.current_track;if(t)setNow({id:t.id,name:t.name,sub:(t.artists||[]).map(a=>a.name).join(', '),dur:st.duration,pos:st.position,playing:!st.paused})});
+    for(const ev of['initialization_error','authentication_error','account_error'])pl.addListener(ev,({message})=>{$('spNote').textContent=(ev==='account_error'?'Playing in the browser needs Spotify Premium. ':'This browser can\'t play Spotify directly ('+message+'). ')+'You can still play on your Spotify app: pick it under Play on.';spDevices()});
+    pl.connect();setTimeout(()=>{if(!SP.webDev)spDevices()},8000);
+  };
+  const sc=document.createElement('script');sc.id='spSdk';sc.src='https://sdk.scdn.co/spotify-player.js';sc.onerror=()=>spDevices();document.head.append(sc);
+}
+spView();
 
 /* ---------- Panels & buttons ---------- */
-function openPanel(id){for(const p of['pStrudel','pAudius','pSpot'])$(p).hidden=p!==id||!$(p).hidden}
-$('sOpen').addEventListener('click',()=>{openPanel('pStrudel');if(!$('pStrudel').hidden)ensureStrudel()});
-$('aOpen').addEventListener('click',()=>{openPanel('pAudius');if(!$('pAudius').hidden&&!aTracks.length)aLoad('/tracks/trending?limit=25','Trending now')});
 for(const b of document.querySelectorAll('[data-close]'))b.addEventListener('click',()=>b.closest('.panel').hidden=true);
-playB.addEventListener('click',()=>{
-  if(isMedia()){ac.resume();if(media.paused){media.play().then(()=>playB.innerHTML=PAUSE_I).catch(()=>{})}else{media.pause();playB.innerHTML=PLAY_I}}
-  else if(mode==='demo'){if(demo){stopDemo();playB.innerHTML=PLAY_I}else startDemo()}
-  else if(mode==='mic')stopMic();
-  else if(mode==='strudel'){if(sPlaying){hush();sPlaying=false;playB.innerHTML=PLAY_I}else $('sRun').click()}
-  else startDemo();
-});
+playB.addEventListener('click',()=>spToggle());
 let seeking=false;
-seek.addEventListener('input',()=>{seeking=true;if(isMedia()&&isFinite(media.duration))media.currentTime=seek.value/1000*media.duration});
-seek.addEventListener('change',()=>seeking=false);
+seek.addEventListener('input',()=>{seeking=true});
+seek.addEventListener('change',()=>{seeking=false;spSeek(seek.value/1000)});
 $('theme').addEventListener('click',()=>{ti=(ti+1)%PALS.length;PAL=PALS[ti];C=PAL.accent;document.documentElement.style.setProperty('--c',C);setMsg('Colors: '+PAL.name);try{localStorage.setItem('ndv-theme2',ti)}catch(e){}});
 $('hide').addEventListener('click',()=>bar.classList.add('off'));
 cv.addEventListener('click',()=>bar.classList.remove('off'));
@@ -461,7 +440,7 @@ const chroma=new Float32Array(12);
 let level=0,rmsF=.05,rmsS=.05,peakF=.3,avgLo=0,beatV=0,jump=0,glitch=0,lastBeat=0,intervals=[],bpm=0,phase=0,mid=0,beats=0;
 let domHz=0,domDb=-140,domNote='—',bs=0;
 function resetStats(){avgLo=0;intervals=[];bpm=0;peakF=.3;vibeReset()}
-function isLive(){return !!ac&&(mode==='mic'&&!!micStream||mode==='demo'&&!!demo||isMedia()&&!media.paused||mode==='strudel'&&sPlaying)}
+function isLive(){return !!ac&&(mode==='mic'||mode==='tab')&&!!micStream}
 function analyse(now,dt){
   const live=isLive();
   if(ac){an.getFloatFrequencyData(fd);an.getFloatTimeDomainData(td);anL.getFloatTimeDomainData(tl);anR.getFloatTimeDomainData(tr)}
@@ -546,7 +525,7 @@ function clip(x,y,w,h,t,live){
   for(let c=cols-1;c>=0;c--){const i=(wHead-cols+c+WN*2)%WN;g.lineTo(x+c*cw,cy-sq(wMin[i])*amp)}g.closePath();
   g.globalAlpha=.9;g.fillStyle='#e9ffff';g.shadowColor=C;g.shadowBlur=8*S;g.fill();g.shadowBlur=0;g.fillStyle=C;g.globalAlpha=1;
   g.globalAlpha=.5;g.fillRect(x,cy,w,1);g.globalAlpha=.6+beatV*.4;g.fillRect(x+w-2*S,y+hh,2*S,h-hh);g.globalAlpha=1;
-  if(!live){g.fillStyle=C;font(700,Math.min(F*1.6,(h-hh)*.45));g.textAlign='center';g.globalAlpha=.55+.45*Math.sin(t*4);g.fillText(mode?'PAUSED':'NO SIGNAL — LOAD A SONG',x+w/2,cy);g.globalAlpha=1;g.textAlign='left'}
+  if(!live){g.fillStyle=C;font(700,Math.min(F*1.6,(h-hh)*.45));g.textAlign='center';g.globalAlpha=.55+.45*Math.sin(t*4);g.fillText(SP.playing?($('tabB').hidden?'TAP MIC TO LISTEN':'TAP HEAR THIS TAB OR MIC'):mode?'PAUSED':'NO SIGNAL — PICK A SONG',x+w/2,cy);g.globalAlpha=1;g.textAlign='left'}
   g.restore();
 }
 function scope(x,y,w,h){
@@ -965,7 +944,7 @@ async function load3D(file,save){
   if(rigged){try{setupRig(m3,gltf.animations)}catch(e){console.warn(e);m3.rig=null}}
   if(dance){try{setupEyes(m3)}catch(e){}buildBooth(m3)}
   scene='m3d';fadeT=0;$('m3X').hidden=false;$('m3B').firstChild.textContent='Change 3D';
-  setMsg((vrm?'VRM character loaded: she dances, blinks and lip-syncs.':m3.rig?'Rigged dancer: she switches between '+m3.rig.acts.length+' dances, keeps time with the BPM and her eyes glow.':dance?'DJ mode: she plays the decks, scratches, nods to the beat and her eyes glow.':'3D model loaded: it bounces and turns to the beat (it isn\'t standing, so it can\'t dance).')+' Tap Demo or play a song.');
+  setMsg((vrm?'VRM character loaded: she dances, blinks and lip-syncs.':m3.rig?'Rigged dancer: she switches between '+m3.rig.acts.length+' dances, keeps time with the BPM and her eyes glow.':dance?'DJ mode: she plays the decks, scratches, nods to the beat and her eyes glow.':'3D model loaded: it bounces and turns to the beat (it isn\'t standing, so it can\'t dance).')+' Tap Spotify to pick a song.');
   if(save)idbSet('model',file);
 }
 const DANCE_GLSL=`uniform vec3 uOff;uniform float uH;uniform vec4 uD1;uniform vec4 uD2;uniform vec4 uD3;
@@ -1183,8 +1162,8 @@ let last=performance.now(),t0=performance.now();
 function frame(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;
   const live=analyse(now,dt);
-  const t=isMedia()?media.currentTime:mode==='demo'&&demo?ac.currentTime-demo.t0:mode==='strudel'&&sPlaying?ac.currentTime-sStart:mode==='mic'&&micStream?ac.currentTime-micStart:0;
-  if(isMedia()&&isFinite(media.duration)&&!seeking)seek.value=Math.round(media.currentTime/media.duration*1000);
+  const t=spPos();
+  if(SP.dur&&!seeking)seek.value=Math.round(Math.min(1,spPos()/SP.dur)*1000);
   if(milkOn&&milk){try{milk.render()}catch(e){}}
   draw(now,t,live,dt);
   if(gl){
@@ -1195,12 +1174,13 @@ function frame(now){
   else{g2.fillStyle='#000';g2.fillRect(0,0,W,H);if(milkOn&&mc)g2.drawImage(mc,0,0,W,H);g2.drawImage(ui,0,0)}
   requestAnimationFrame(frame);
 }
-{const fmt=x=>isFinite(x)&&x>=0?Math.floor(x/60)+':'+String(Math.floor(x%60)).padStart(2,'0'):'-:--',SRCN={file:'SONG FILE',demo:'DEMO',strudel:'STRUDEL',audius:'AUDIUS',mic:'MIC / SPOTIFY'};let dT0=0;
-setInterval(()=>{const live=isLive();if(mode==='demo'&&demo){if(!dT0)dT0=performance.now()}else dT0=0;
-  $('tNow').textContent=isMedia()?fmt(media.currentTime)+' / '+fmt(media.duration):dT0?fmt((performance.now()-dT0)/1000):'0:00';
-  $('lSrc').textContent=mode?SRCN[mode]+(live?'':' · PAUSED'):'NO SIGNAL';$('lBpm').textContent=(bpm&&live?Math.round(bpm):'---')+' BPM';
-  seek.style.setProperty('--p',(seek.value/10)+'%');seek.disabled=!isMedia();
-  document.querySelectorAll('[data-src]').forEach(e=>e.classList.toggle('live',e.dataset.src===mode&&live))},250)}
+{const fmt=x=>isFinite(x)&&x>=0?Math.floor(x/60)+':'+String(Math.floor(x%60)).padStart(2,'0'):'-:--';
+setInterval(()=>{const live=isLive();
+  $('tNow').textContent=SP.dur?fmt(spPos())+' / '+fmt(SP.dur):'0:00';
+  $('lSrc').textContent=(SP.playing?'SPOTIFY':SP.tok?'SPOTIFY · PAUSED':'NO SIGNAL')+(mode==='tab'?' · TAB':mode==='mic'?' · MIC':SP.playing?' · NO INPUT':'');
+  $('lBpm').textContent=(bpm&&live?Math.round(bpm):'---')+' BPM';
+  seek.style.setProperty('--p',(seek.value/10)+'%');seek.disabled=!SP.dur;
+  $('spOpen').classList.toggle('live',!!SP.playing);$('tabB').classList.toggle('live',mode==='tab'&&live);$('micB').classList.toggle('live',mode==='mic'&&live)},250)}
 (document.fonts?Promise.all([document.fonts.load('600 16px Rajdhani'),document.fonts.load("14px 'Share Tech Mono'"),document.fonts.load("40px 'Rubik Wet Paint'")]):Promise.resolve()).catch(()=>{}).finally(()=>requestAnimationFrame(frame));
 }
 </script>
