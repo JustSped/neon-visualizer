@@ -307,7 +307,7 @@ async function spTab(tab,extra){
   $('spNote').textContent='Loading…';
   try{
     if(tab==='search'){const q=(extra||$('spQ').value).trim();if(!q){showItems([],'Type a song, artist or album.');return}
-      const j=await api('/search?type=track,playlist,album&limit=20&q='+encodeURIComponent(q));
+      const j=await api('/search?type=track,playlist,album&limit=10&q='+encodeURIComponent(q));
       const out=[...(j.tracks?.items||[]).map(t=>trk(t)),...(j.albums?.items||[]).slice(0,5).map(a=>a&&{kind:'album',id:a.id,uri:a.uri,name:a.name,sub:'Album · '+(a.artists||[]).map(x=>x.name).join(', '),img:art(a.images)}),...(j.playlists?.items||[]).filter(Boolean).slice(0,5).map(p=>({kind:'playlist',id:p.id,uri:p.uri,name:p.name,sub:'Playlist · '+(p.owner?.display_name||''),img:art(p.images)}))].filter(Boolean);
       showItems(out,out.length?'':'No results.')}
     else if(tab==='playlists'){const j=await api('/me/playlists?limit=50');showItems((j.items||[]).filter(Boolean).map(p=>({kind:'playlist',id:p.id,uri:p.uri,name:p.name,sub:(p.tracks?.total??p.items?.total??'')+' songs',img:art(p.images)})))}
