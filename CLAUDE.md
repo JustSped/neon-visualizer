@@ -1,0 +1,32 @@
+# Neon DAW Visualizer: project notes
+
+A music visualizer web page styled like a glowing CRT FL Studio playlist. A 3D anime girl dances on the "SCREEN" track while the waveform, scopes, spectrum and note roll react to the song. Live at https://justsped.github.io/neon-visualizer/ (GitHub Pages, `main` branch, repo root).
+
+## Files
+- `index.html`: the whole app in one file (HTML, CSS and JS, no build step).
+- `steampunk-girl-rigged.glb`: the default 3D girl. Mixamo-rigged (34 bones, `mixamorig:*`) with 7 dance clips: step, snake, wave, locking, slide, robot, running. Hips x/z root motion is flattened in code. Skin weights were hand-fixed so the shorts and sweater hem don't follow the arms.
+- `mixamo/`: the cleaned OBJ upload that was rigged on Mixamo (kept for re-rigging).
+
+## Run locally
+`python3 -m http.server 8000`, then open http://127.0.0.1:8000/. Spotify sign-in only works on the live URL, because the Redirect URI is registered for it. Add `http://127.0.0.1:8000/` to the Spotify app's Redirect URIs to test sign-in locally.
+
+## How it works (search `index.html` for these names)
+- **Rendering:** a 2D canvas (`ui`/`g`) draws the DAW, then a WebGL CRT shader adds barrel bend, chromatic aberration, bloom, scanlines and grain. The SCREEN track is drawn by `renderWall()` into the `led` canvas.
+- **Audio input:** Spotify audio is DRM-locked, so the visualizer hears music through `listen('tab')` (getDisplayMedia tab audio, desktop Chrome/Edge) or `listen('mic')`. The audio goes into `bus`, then `an` (AnalyserNode 4096) plus left/right analysers.
+- **Beat tracking (`BT`):** a ScriptProcessor computes an onset envelope at about 86 Hz from low and high bands. `estimate()` finds the tempo by autocorrelation (68–185 BPM, prior near 120, with half/double-tempo correction). `phaseFit()` and the PLL keep the beat clock locked to the music. `BT.step()` fires beats; `BT.frac` is the position inside the current beat. `BT.LEAD` is the timing offset (currently -0.03 s). `BT.energy` drives drop detection.
+- **Globals the visuals use:** `beats` (count), `bs` (beat envelope), `phase`, `bpm`, `glitch`, `jump`, `dropNow`.
+- **3D (three.js 0.164.1):** `load3D()` and `setupRig()` analyse each dance clip's hips bounce (period `P`, phase `phi`). `animRig()` sets each action's time from the beat clock, so her steps land on beats, and switches dance every 16 beats or on a drop. `scene3D()` holds the cameras (bar-timed cuts between 5 angles) and `faceFX()` the eye flares and trails.
+- **Looks (`vibe`):** neon, disco, rush, daylight, noir, ink, kaleido. `chooseVibe()` auto-picks one per song from tempo, key (Krumhansl), bass share and dynamics after about 6 s. `vibeBG()` draws backgrounds, `vibePost()` and `inkPass()` the post effects. The Look button cycles them.
+- **Spotify (`SP`):** PKCE sign-in (Client ID `ebb46cace05c4254b265e66a8a047324`, Development Mode: Premium owner, max 5 users, search limit 10, use `/playlists/{id}/items` not `/tracks`). The panel offers search, playlists, liked and recent, plus "Play on" through Spotify Connect or the Web Playback SDK in the browser.
+- **Other:** Milkdrop (Butterchurn), Style (AMV/Sketch/Clean), Color palettes, Picture upload, 3D model upload (IndexedDB `ndv`).
+- **Test hook:** `window.ndvDebug` (`bt`, `m3`, `scene`, `vibe`).
+
+## Known limits and ideas
+- Beat sync was tested on TikTok clips; tune `BT.LEAD` if real songs feel early or late.
+- Spotify gives no audio-analysis data to new apps, so everything comes from listening.
+- Phones can't share tab audio; they use the mic.
+- Ideas: per-song cue memory, smoother camera motion, more dance clips from Mixamo (download "Without Skin" and merge with the gltf-transform script approach).
+
+## Conventions
+- Keep it a single `index.html` with pinned CDN libraries (jsdelivr/unpkg) and no build step.
+- Commit as `JustSped` and push to `main`; Pages redeploys in about a minute.
