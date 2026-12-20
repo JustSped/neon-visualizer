@@ -437,10 +437,61 @@ try{const d=localStorage.getItem('ndv-pic');if(d)setPic(d,false)}catch(e){}
 const WN=700,wMin=new Float32Array(WN),wMax=new Float32Array(WN);let wHead=0;
 const RN=140,roll=[];for(let i=0;i<RN;i++)roll.push(new Float32Array(12));let rHead=0,rAcc=0;
 const chroma=new Float32Array(12);
-let level=0,rmsF=.05,rmsS=.05,peakF=.3,avgLo=0,beatV=0,jump=0,glitch=0,lastBeat=0,intervals=[],bpm=0,phase=0,mid=0,beats=0;
+let dropNow=0,level=0,rmsF=.05,rmsS=.05,peakF=.3,avgLo=0,beatV=0,jump=0,glitch=0,lastBeat=0,intervals=[],bpm=0,phase=0,mid=0,beats=0;
 let domHz=0,domDb=-140,domNote='—',bs=0;
-function resetStats(){avgLo=0;intervals=[];bpm=0;peakF=.3;vibeReset()}
+function resetStats(){avgLo=0;intervals=[];bpm=0;peakF=.3;BT.reset();vibeReset()}
 function isLive(){return !!ac&&(mode==='mic'||mode==='tab')&&!!micStream}
+
+/* ---------- Beat tracker: audio-rate onset envelope -> tempo (autocorrelation) -> phase-locked beat clock ---------- */
+const BT={
+  R:0,env:new Float32Array(1024),tm:new Float64Array(1024),wi:0,pl:0,ph:0,lastOn:-1,T:0,next:0,lastEst:0,cand:0,candN:0,
+  frac:0,eS:0,eL:0,dropT:0,energy:1,node:null,ons:[],LEAD:.04,
+  init(){if(this.node||!ac)return;const lp=ac.createBiquadFilter(),hp=ac.createBiquadFilter(),mg=ac.createChannelMerger(2),z=ac.createGain();
+    lp.type='lowpass';lp.frequency.value=150;hp.type='highpass';hp.frequency.value=2500;z.gain.value=0;
+    bus.connect(lp);bus.connect(hp);lp.connect(mg,0,0);hp.connect(mg,0,1);
+    const sp=ac.createScriptProcessor(512,2,1);mg.connect(sp);sp.connect(z);z.connect(ac.destination);this.R=ac.sampleRate/512;
+    sp.onaudioprocess=e=>{const L=e.inputBuffer.getChannelData(0),H=e.inputBuffer.getChannelData(1);let a=0,c=0;for(let i=0;i<L.length;i++){a+=L[i]*L[i];c+=H[i]*H[i]}
+      a=Math.sqrt(a/L.length);c=Math.sqrt(c/H.length);const o=Math.max(0,a-this.pl)*2+Math.max(0,c-this.ph);this.pl=a;this.ph=c;
+      const tN=ac.currentTime-512/ac.sampleRate;const k=this.wi%1024;this.env[k]=o;this.tm[k]=tN;this.wi++;
+      // adaptive onset pick on the last ~0.4 s
+      const n=Math.min(this.wi,36);let m=0,s2=0;for(let i=1;i<=n;i++){const v=this.env[(this.wi-i+1024)%1024];m+=v;s2+=v*v}m/=n;const sd=Math.sqrt(Math.max(0,s2/n-m*m));
+      if(o>m+1.6*sd&&o>2e-4&&tN-this.lastOn>.11){this.lastOn=tN;this.ons.push([tN,o>m+3.2*sd])}};
+    this.node=sp},
+  reset(){this.env.fill(0);this.wi=0;this.T=0;this.next=0;this.cand=0;this.candN=0;this.ons=[];this.eS=0;this.eL=0;this.lastEst=0},
+  step(now,dt,live){
+    this.init();if(!live||!ac){this.ons.length=0;this.frac=Math.min(1,this.frac+dt*.4);return null}
+    const at=ac.currentTime+this.LEAD;
+    this.eS+=(level-this.eS)*Math.min(1,dt*2);this.eL+=(level-this.eL)*Math.min(1,dt*.12);this.energy=this.eL>1e-4?this.eS/this.eL:1;
+    let drop=false;if(this.energy>1.55&&this.eL>.01&&now-this.dropT>6000){this.dropT=now;drop=true}
+    if(now-this.lastEst>1000&&this.wi>this.R*5){this.lastEst=now;this.estimate()}
+    let fired=false,strong=false,onset=this.ons.length>0;
+    for(const [t,st] of this.ons){if(st)strong=true;
+      if(this.T&&this.next){const k=Math.round((t-this.next)/this.T),pred=this.next+k*this.T,err=t-pred;if(Math.abs(err)<this.T*.2)this.next+=err*.25}
+      else if(!this.T){fired=true;this.frac=0}}
+    this.ons.length=0;
+    if(this.T){if(!this.next)this.next=at+this.T;
+      if(at>=this.next){fired=true;while(this.next<=at)this.next+=this.T}
+      this.frac=1-Math.min(1,Math.max(0,(this.next-at)/this.T))}
+    else if(!fired)this.frac=Math.min(1,this.frac+dt*2);
+    return {fired,onset,drop,strong};
+  },
+  estimate(){
+    const R=this.R,N=Math.min(this.wi,Math.round(R*7)),x=new Float32Array(N);let mean=0;
+    for(let i=0;i<N;i++){x[i]=this.env[(this.wi-N+i+1024*64)%1024];mean+=x[i]}mean/=N;for(let i=0;i<N;i++)x[i]-=mean;
+    const l0=Math.floor(R*60/185),l1=Math.ceil(R*60/68);let best=0,bl=0;const sc=[];
+    for(let lag=l0;lag<=l1;lag++){let c=0;for(let i=lag;i<N;i++)c+=x[i]*x[i-lag];c/=(N-lag);
+      // add the 2x lag (helps pick the real beat over off-beats)
+      let c2=0;if(lag*2<N){for(let i=lag*2;i<N;i++)c2+=x[i]*x[i-lag*2];c2/=(N-lag*2)}
+      const bp=60*R/lag,w=Math.exp(-.5*(Math.log2(bp/120)/1)**2),v=(c+.5*c2)*w;sc[lag]=v;if(v>best){best=v;bl=lag}}
+    if(!bl||best<=0)return;
+    let L=bl;const a=sc[bl-1],b=sc[bl],c=sc[bl+1];if(a!==undefined&&c!==undefined){const d=a-2*b+c;if(d<0)L=bl+.5*(a-c)/d}
+    const T=L/R;
+    if(!this.T){this.T=T;bpm=60/T;return}
+    if(Math.abs(T-this.T)/this.T<.04){this.T+=(T-this.T)*.25;this.candN=0}
+    else{if(this.cand&&Math.abs(T-this.cand)/this.cand<.04)this.candN++;else{this.cand=T;this.candN=1}if(this.candN>=3){this.T=T;this.next=0;this.candN=0}}
+    bpm=60/this.T;
+  }
+};
 function analyse(now,dt){
   const live=isLive();
   if(ac){an.getFloatFrequencyData(fd);an.getFloatTimeDomainData(td);anL.getFloatTimeDomainData(tl);anR.getFloatTimeDomainData(tr)}
@@ -450,14 +501,15 @@ function analyse(now,dt){
   wMin[wHead]=mn;wMax[wHead]=mx;wHead=(wHead+1)%WN;
   let lo=0;const a=Math.max(1,Math.floor(40/binHz)),b=Math.ceil(150/binHz);for(let i=a;i<=b;i++)lo+=10**(fd[i]/20);
   let md=0;const m0=Math.floor(300/binHz),m1=Math.ceil(2500/binHz);for(let i=m0;i<=m1;i++)md+=10**(fd[i]/20);mid+=(md/(m1-m0)*40-mid)*.2;
-  if(live&&lo>avgLo*1.32&&lo>.02&&now-lastBeat>280){
-    if(lastBeat&&now-lastBeat<1500){intervals.push(now-lastBeat);if(intervals.length>16)intervals.shift();
-      const s=[...intervals].sort((x,y)=>x-y),med=s[s.length>>1];let bp=60000/med;while(bp<90)bp*=2;while(bp>190)bp/=2;bpm=bpm?bpm+(bp-bpm)*.25:bp}
-    lastBeat=now;beatV=1;jump=1;beats++;if(lo>avgLo*2.1)glitch=1;
+  const ev=BT.step(now,dt,live);
+  if(ev){
+    if(ev.fired){beats++;lastBeat=now;const down=beats%4===0;beatV=down?1:.75;jump=down?1:.7;if(down&&BT.energy>1.25)glitch=Math.max(glitch,.75)}
+    if(ev.strong&&lo>avgLo*2)glitch=Math.max(glitch,.65);
+    if(ev.drop){glitch=1;inv=1;sceneBeat=-99;dropNow=1}
   }
   avgLo=avgLo*.96+lo*.04;
-  const k=Math.pow(.001,dt);bs+=(beatV-bs)*Math.min(1,dt*22);beatV*=k**.9;jump*=k**1.1;glitch*=k**1.6;
-  phase+=dt*Math.PI*2*((bpm||120)/60)/2*(live?1:.25);
+  const k=Math.pow(.001,dt);bs+=(beatV-bs)*Math.min(1,dt*30);beatV*=k**(bpm?Math.min(1.6,bpm/100):1);jump*=k**1.1;glitch*=k**1.6;dropNow*=k**.5;
+  if(live&&BT.T)phase=Math.PI*(beats+BT.frac);else phase+=dt*Math.PI*((bpm||120)/60)*(live?1:.25);
   chroma.fill(0);let best=-1e9,bi=0;const c0=Math.floor(100/binHz),c1=Math.ceil(2200/binHz);
   for(let i=c0;i<=c1;i++){const db=fd[i];if(db>best&&i*binHz<1400){best=db;bi=i}if(db<-75)continue;
     const amp=10**(db/20),m=69+12*Math.log2(i*binHz/440),pc=((Math.round(m)%12)+12)%12;chroma[pc]+=amp*amp}
@@ -571,7 +623,7 @@ function draw(now,t,live,dt){
     g.beginPath();g.arc(lc+F*.6-bow,my,F*.22+(i===2?beatV*F*.15:0),0,7);g.fill()});
   g.textAlign='left';
   const [r0,r1,r2,r3]=rows;
-  if(live&&beats-sceneBeat>=8){sceneBeat=beats;pickScene()}
+  if(live&&beats!==sceneBeat&&(sceneBeat<0||beats-sceneBeat>=8&&beats%4===0)){sceneBeat=beats;pickScene()}
   if(live&&beats!==wordBeat&&beats%4===0){wordBeat=beats;if(Math.random()<.6){const ws=title.toLowerCase().split(/[^a-z0-9']+/).filter(x=>x.length>1&&!['the','made','live','in','your','browser','demo','of','and'].includes(x));if(ws.length){word=ws[Math.floor(Math.random()*ws.length)];wordT=1}}}
   if(glitch>.95&&Math.random()<.35)inv=1;
   const scy=r0[0]+r0[1]*.04,sch=r0[1]*.92,sr=F*1.1;
@@ -1069,6 +1121,13 @@ function setupRig(M,clips){
   const T=m3T,root=M.root,bone=n=>root.getObjectByName('mixamorig'+n)||root.getObjectByName('mixamorig:'+n);
   const hips=bone('Hips'),head=bone('Head');if(!hips||!head)throw new Error('no mixamo bones');
   for(const c of clips){for(const tr of c.tracks){if(/Hips\.position$/.test(tr.name)){const v=tr.values,x0=v[0],z0=v[2];for(let i=0;i<v.length;i+=3){v[i]=x0;v[i+2]=z0}}}}
+  for(const c of clips){const tr=c.tracks.find(x=>/Hips\.position$/.test(x.name));c.userData={P:.5,phi:0};if(!tr)continue;
+    const tt=tr.times,v=tr.values,N=Math.floor(c.duration*100),y=new Float32Array(N);let j=0;
+    for(let i=0;i<N;i++){const t=i/100;while(j<tt.length-2&&tt[j+1]<t)j++;const f=Math.min(1,Math.max(0,(t-tt[j])/((tt[j+1]-tt[j])||1)));y[i]=v[j*3+1]*(1-f)+v[(j+1)*3+1]*f}
+    const W=50,d=new Float32Array(N);for(let i=0;i<N;i++){let m=0,n=0;for(let k=Math.max(0,i-W);k<Math.min(N,i+W);k++){m+=y[k];n++}d[i]=y[i]-m/n}
+    let best=-1e9,bl=50;for(let lag=28;lag<=110;lag++){let cc=0;for(let i=lag;i<N;i++)cc+=d[i]*d[i-lag];cc/=(N-lag);const w=Math.exp(-.5*(Math.log2(lag/52)/.8)**2);if(cc*w>best){best=cc*w;bl=lag}}
+    let mi=0;for(let i=1;i<Math.min(N,bl);i++)if(d[i]<d[mi])mi=i;
+    c.userData={P:bl/100,phi:mi/100}}
   const mixer=new T.AnimationMixer(root),acts=clips.map(c=>{const a=mixer.clipAction(c);a.setLoop(T.LoopRepeat);return a});
   acts[0].play();mixer.update(0);root.updateMatrixWorld(true);
   let mesh=null;root.traverse(o=>{if(o.isSkinnedMesh&&!mesh)mesh=o});
@@ -1092,15 +1151,19 @@ function setupRig(M,clips){
   const fl=new T.Vector3(0,0,1).transformDirection(mesh.bindMatrix).transformDirection(new T.Matrix4().extractRotation(mesh.skeleton.boneInverses[hi])).normalize();
   M.rig={mesh,fwd:()=>{const q=new T.Quaternion();head.getWorldQuaternion(q);const r=new T.Quaternion();M.root.getWorldQuaternion(r);return fl.clone().applyQuaternion(q)},mixer,acts,cur:0,hips,head,H,nextBeat:beats+16,ring,neck:bone('Neck'),spine:bone('Spine2')};
 }
-window.ndvDebug={get m3(){return m3},get T(){return m3T},set scene(v){scene=v},set vibe(v){vibe=v},get vibe(){return vibe}};
+window.ndvDebug={get bt(){return {beats,bpm,frac:BT.frac,T:BT.T,energy:BT.energy,next:BT.next,act:ac?ac.currentTime:0}},get m3(){return m3},get T(){return m3T},set scene(v){scene=v},set vibe(v){vibe=v},get vibe(){return vibe}};
 function animRig(M,dt,live){
   const R=M.rig,T=m3T;
   if(live&&beats>=R.nextBeat){R.nextBeat=beats+16;let n=R.cur;while(R.acts.length>1&&n===R.cur)n=Math.floor(Math.random()*R.acts.length);
-    const a=R.acts[n];a.reset().setEffectiveWeight(1).play();R.acts[R.cur].crossFadeTo(a,.6,false);R.cur=n}
-  if(live&&(M.hype||0)<=0&&glitch>.6&&beats>R.nextBeat-14)R.nextBeat=beats;
+    R.prev=R.cur;R.cur=n;R.fadeT=0;R.acts[n].reset().play()}
+  if(live&&dropNow>.9&&beats>R.nextBeat-14)R.nextBeat=beats;
   M.hype=Math.max((M.hype||0)-dt*1.1,live&&glitch>.6?1:0);
-  const ts=live?Math.min(1.3,Math.max(.8,(bpm||120)/118)):.3;
-  R.acts.forEach(a=>a.timeScale=ts);R.mixer.update(dt);
+  R.fadeT=Math.min(1,(R.fadeT??1)+dt/.5);const wC=R.fadeT*R.fadeT*(3-2*R.fadeT);
+  R.acts.forEach((a,i)=>{const w=i===R.cur?wC:i===R.prev&&R.prev!==R.cur?1-wC:0;if(w>0){if(!a.isScheduled())a.play();a.enabled=true;a.setEffectiveWeight(w)}else if(a.isScheduled())a.stop()});
+  if(live&&BT.T){const bc=beats+BT.frac;
+    for(const a of R.acts){if(!a.isScheduled())continue;const c=a.getClip(),u=c.userData||{P:.5,phi:0},per=u.P>.8?2:1;a.timeScale=0;a.time=(u.phi+bc/per*u.P)%c.duration}
+    R.mixer.update(dt)}
+  else{R.acts.forEach(a=>a.timeScale=live?Math.min(1.3,Math.max(.8,(bpm||120)/118)):.3);R.mixer.update(dt)}
   const amp=live?1:.3;R.head.rotation.x+=bs*.14*amp;if(R.neck)R.neck.rotation.z+=Math.sin(phase)*.04*amp;
   if(R.spine)R.spine.rotation.y+=Math.sin(phase*.5)*.06*amp;
   M.pivot.rotation.set(0,Math.sin(phase*.25)*.12*amp,0);M.pivot.position.y=0;
@@ -1137,7 +1200,9 @@ function scene3D(w,h,t,dt,kind){
   if(M.rig){if(M.wall)M.wall.scale.x=2.6*Math.max(1,asp*.85);const fit=Math.min(1,asp/.8),hp=new m3T.Vector3();M.rig.head.getWorldPosition(hp);
     if(kind==='m3dClose'){cam.fov=24-bs*1.5;const a=Math.sin(t*.3)*.4,d=1.0/Math.min(1,asp/1.05);M.camT=(M.camT||hp.clone()).lerp(hp,.12);const ey=M.eyes&&M.eyes.length?M.eyes[0].core.position.y:M.camT.y+.08;cam.position.set(M.camT.x+Math.sin(a)*d,ey+.02,M.camT.z+Math.cos(a)*d);cam.lookAt(M.camT.x,ey-.03,M.camT.z)}
     else if(kind==='m3dOrbit'){cam.fov=32;const a=t*.45,d=3/fit;cam.position.set(Math.sin(a)*d,1.1+Math.sin(t*.4)*.2,Math.cos(a)*d);cam.lookAt(0,.85,0)}
-    else{cam.fov=30-bs*2;const d=3.3/fit;cam.position.set(Math.sin(t*.2)*.35,1.0,d);cam.lookAt(0,.86,0)}
+    else{if(M.cutBeat!==beats&&isLive()&&(beats%4===0||BT.energy>1.3&&beats%2===0)){M.cutBeat=beats;M.cut=(M.cut+1+Math.floor(Math.random()*3))%5}
+      const C5=[[0,1.0,3.3,30],[.55,.7,2.6,34],[-.6,1.35,2.8,28],[.25,.5,2.0,40],[-.3,1.1,3.8,24]][M.cut||0],a=C5[0]+Math.sin(t*.2)*.08,d=C5[2]/fit;
+      cam.fov=C5[3]-bs*3;cam.position.set(Math.sin(a)*d,C5[1]+jump*.03,Math.cos(a)*d);cam.lookAt(0,.86-(C5[1]<.8?-.1:0),0)}
   }
   else if(M.dance){const fit=Math.min(1,asp/1.05);
     if(kind==='m3dClose'){cam.fov=22-bs*1.5;const a=Math.sin(t*.3)*.35,d=.95/fit;cam.position.set(Math.sin(a)*d,1.42,Math.cos(a)*d);cam.lookAt(0,1.38,0)}
