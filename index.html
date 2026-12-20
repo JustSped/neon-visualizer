@@ -45,6 +45,8 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .grp{display:flex;flex-direction:column;gap:5px}
 .gl{font:600 10px/1 Rajdhani,sans-serif;letter-spacing:.22em;color:var(--dim);padding-left:2px}
 .pads{display:flex;gap:6px}
+#syncE,#syncL{width:44px;padding:0;font-size:18px}
+#syncV{width:112px;padding:0;font:14px/1 'Share Tech Mono',ui-monospace,monospace;letter-spacing:0;text-transform:none;color:var(--c);background:#040405}
 #hide{align-self:flex-start;width:44px;padding:0;background:transparent;border-color:transparent;color:var(--dim)}
 #hide:hover{color:#fff}
 #file,#pic,#m3f{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
@@ -79,7 +81,7 @@ input[type=search]{flex:1 1 160px;width:auto;min-height:44px}
   .pads::-webkit-scrollbar{display:none}
   .pads>*{flex:none}
 }
-@media (min-width:901px){.tp{display:flex;gap:10px;flex:1 1 380px;min-width:0}}
+@media (min-width:901px){#deck{flex-wrap:wrap}.grp{flex:none;max-width:100%}.tp{display:flex;gap:10px;flex:1 1 380px;min-width:0}}
 #aList{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 #aList button{width:100%;justify-content:space-between;background:#000;color:var(--c);text-align:left;font-weight:600}
 #aList button span{opacity:.75;font-weight:500;white-space:nowrap}
@@ -132,6 +134,11 @@ input[type=search]{flex:1 1 160px;width:auto;min-height:44px}
       <button id="milkB"><span class="led"></span>Milkdrop</button>
       <button id="nextB" disabled aria-label="Next Milkdrop look">Next look</button>
       <button id="theme" aria-label="Change colors"><span class="sw"></span>Color</button>
+    </div></div>
+    <div class="grp" role="group" aria-labelledby="gSync"><span class="gl" id="gSync">SYNC</span><div class="pads">
+      <button id="syncE" aria-label="Beats 10 milliseconds earlier">&minus;</button>
+      <button id="syncV" title="Tap for Auto">Auto</button>
+      <button id="syncL" aria-label="Beats 10 milliseconds later">+</button>
     </div></div>
   </div>
 </div>
@@ -445,7 +452,7 @@ function isLive(){return !!ac&&(mode==='mic'||mode==='tab')&&!!micStream}
 /* ---------- Beat tracker: audio-rate onset envelope -> tempo (autocorrelation) -> phase-locked beat clock ---------- */
 const BT={
   R:0,env:new Float32Array(1024),tm:new Float64Array(1024),wi:0,pl:0,ph:0,lastOn:-1,T:0,next:0,lastEst:0,cand:0,candN:0,
-  frac:0,eS:0,eL:0,dropT:0,energy:1,node:null,ons:[],LEAD:-.03,
+  frac:0,eS:0,eL:0,dropT:0,energy:1,node:null,ons:[],LEAD:-.03,nudge:0,auto:true,goal:null,errs:[],fr:1/60, // nudge: SYNC shift in ms, + = later; auto: autoSync() sets it
   init(){if(this.node||!ac)return;const lp=ac.createBiquadFilter(),hp=ac.createBiquadFilter(),mg=ac.createChannelMerger(2),z=ac.createGain();
     lp.type='lowpass';lp.frequency.value=150;hp.type='highpass';hp.frequency.value=2500;z.gain.value=0;
     bus.connect(lp);bus.connect(hp);lp.connect(mg,0,0);hp.connect(mg,0,1);
@@ -457,23 +464,32 @@ const BT={
       const n=Math.min(this.wi,36);let m=0,s2=0;for(let i=1;i<=n;i++){const v=this.env[(this.wi-i+1024)%1024];m+=v;s2+=v*v}m/=n;const sd=Math.sqrt(Math.max(0,s2/n-m*m));
       if(o>m+1.6*sd&&o>2e-4&&tN-this.lastOn>.11){this.lastOn=tN;this.ons.push([tN,o>m+3.2*sd])}};
     this.node=sp},
-  reset(){this.env.fill(0);this.wi=0;this.T=0;this.next=0;this.cand=0;this.candN=0;this.ons=[];this.eS=0;this.eL=0;this.lastEst=0},
+  reset(){this.env.fill(0);this.wi=0;this.T=0;this.next=0;this.cand=0;this.candN=0;this.ons=[];this.eS=0;this.eL=0;this.lastEst=0;this.errs=[];this.goal=null},
   step(now,dt,live){
     this.init();if(!live||!ac){this.ons.length=0;this.frac=Math.min(1,this.frac+dt*.4);return null}
-    const at=ac.currentTime+this.LEAD;
+    const at=ac.currentTime+this.LEAD-this.nudge/1000;
     this.eS+=(level-this.eS)*Math.min(1,dt*2);this.eL+=(level-this.eL)*Math.min(1,dt*.12);this.energy=this.eL>1e-4?this.eS/this.eL:1;
     let drop=false;if(this.energy>1.55&&this.eL>.01&&now-this.dropT>6000){this.dropT=now;drop=true}
     if(now-this.lastEst>1000&&this.wi>this.R*5){this.lastEst=now;this.estimate()}
     let fired=false,strong=false,onset=this.ons.length>0;
     for(const [t,st] of this.ons){if(st)strong=true;
-      if(this.T&&this.next){const k=Math.round((t-this.next)/this.T),pred=this.next+k*this.T,err=t-pred;if(Math.abs(err)<this.T*.2)this.next+=err*.25}
+      if(this.T&&this.next){const k=Math.round((t-this.next)/this.T),pred=this.next+k*this.T,err=t-pred;if(Math.abs(err)<this.T*.2){this.next+=err*.25;if(st){this.errs.push(err);if(this.errs.length>24)this.errs.shift()}}}
       else if(!this.T){fired=true;this.frac=0}}
-    this.ons.length=0;
+    this.ons.length=0;if(this.auto)this.autoSync(dt);
     if(this.T){if(!this.next)this.next=at+this.T;
       if(at>=this.next){fired=true;while(this.next<=at)this.next+=this.T}
       this.frac=1-Math.min(1,Math.max(0,(this.next-at)/this.T))}
     else if(!fired)this.frac=Math.min(1,this.frac+dt*2);
     return {fired,onset,drop,strong};
+  },
+  // Auto sync: show each beat when its sound is heard = where hits land on the clock + sound path delay - screen delay
+  autoSync(dt){
+    this.fr+=(Math.min(.05,dt)-this.fr)*.02;if(!this.T||this.errs.length<6)return;
+    const e=[...this.errs].sort((a,b)=>a-b),hit=e[e.length>>1];
+    const path=mode==='tab'?ac.outputLatency||ac.baseLatency||0:-(micStream.getAudioTracks()[0]?.getSettings?.().latency||0);
+    const ms=Math.max(-NUDGE_MAX,Math.min(NUDGE_MAX,(this.LEAD+hit+path-this.fr*1.5)*1000));
+    if(this.goal===null||Math.abs(ms-this.goal)>6)this.goal=ms;
+    this.nudge+=(this.goal-this.nudge)*Math.min(1,dt*2);showNudge();
   },
   phaseFit(T){
     const R=this.R,n=Math.min(this.wi,Math.round(R*4)),tEnd=this.tm[(this.wi-1)%1024];if(!tEnd||n<R*2)return;
@@ -498,10 +514,21 @@ const BT={
     this.phaseFit(T);
     if(!this.T){this.T=T;bpm=60/T;return}
     if(Math.abs(T-this.T)/this.T<.04){this.T+=(T-this.T)*.25;this.candN=0}
-    else{if(this.cand&&Math.abs(T-this.cand)/this.cand<.04)this.candN++;else{this.cand=T;this.candN=1}if(this.candN>=3){this.T=T;this.next=0;this.candN=0}}
+    else{if(this.cand&&Math.abs(T-this.cand)/this.cand<.04)this.candN++;else{this.cand=T;this.candN=1}if(this.candN>=3){this.T=T;this.next=0;this.candN=0;this.errs=[]}}
     bpm=60/this.T;
   }
 };
+/* SYNC: shifts the beat clock. Auto by default; -/+ take over by hand; saved on this device */
+const NUDGE_STEP=10,NUDGE_MAX=250;
+function showNudge(){
+  const n=Math.round(BT.nudge),t=(n>0?'+':n<0?'\u2212':'')+Math.abs(n)+' ms',l=BT.auto?(BT.goal===null?'Auto':'Auto '+t):t,v=$('syncV');if(v.textContent===l)return;
+  v.textContent=l;v.classList.toggle('on',BT.auto);v.setAttribute('aria-label',BT.auto?'Beat sync: automatic':'Beat sync '+n+' milliseconds. Tap for automatic');
+  $('syncE').disabled=n<=-NUDGE_MAX;$('syncL').disabled=n>=NUDGE_MAX}
+function nudgeBy(d){BT.auto=false;BT.nudge=Math.max(-NUDGE_MAX,Math.min(NUDGE_MAX,Math.round(BT.nudge/NUDGE_STEP)*NUDGE_STEP+d));ls('ndv-sync',String(BT.nudge));showNudge();setMsg('Sync set by hand: beats land '+(d>0?'later':'earlier')+'. Saved. Tap the number for Auto.')}
+$('syncE').addEventListener('click',()=>nudgeBy(-NUDGE_STEP));
+$('syncL').addEventListener('click',()=>nudgeBy(NUDGE_STEP));
+$('syncV').addEventListener('click',()=>{BT.auto=true;BT.goal=null;ls('ndv-sync',null);showNudge();setMsg('Sync is on Auto: it lines beats up with the sound as you listen.')});
+{const v=ls('ndv-sync'),n=+v;if(v!==''&&Number.isFinite(n)){BT.auto=false;BT.nudge=Math.max(-NUDGE_MAX,Math.min(NUDGE_MAX,Math.round(n)))}showNudge();$('syncV').classList.toggle('on',BT.auto)}
 function analyse(now,dt){
   const live=isLive();
   if(ac){an.getFloatFrequencyData(fd);an.getFloatTimeDomainData(td);anL.getFloatTimeDomainData(tl);anR.getFloatTimeDomainData(tr)}
@@ -1161,7 +1188,7 @@ function setupRig(M,clips){
   const fl=new T.Vector3(0,0,1).transformDirection(mesh.bindMatrix).transformDirection(new T.Matrix4().extractRotation(mesh.skeleton.boneInverses[hi])).normalize();
   M.rig={mesh,fwd:()=>{const q=new T.Quaternion();head.getWorldQuaternion(q);const r=new T.Quaternion();M.root.getWorldQuaternion(r);return fl.clone().applyQuaternion(q)},mixer,acts,cur:0,hips,head,H,nextBeat:beats+16,ring,neck:bone('Neck'),spine:bone('Spine2')};
 }
-window.ndvDebug={get bt(){return {beats,bpm,frac:BT.frac,T:BT.T,energy:BT.energy,next:BT.next,act:ac?ac.currentTime:0}},get m3(){return m3},get T(){return m3T},set scene(v){scene=v},set vibe(v){vibe=v},get vibe(){return vibe}};
+window.ndvDebug={get bt(){return {beats,bpm,frac:BT.frac,T:BT.T,energy:BT.energy,next:BT.next,nudge:BT.nudge,auto:BT.auto,errs:BT.errs,act:ac?ac.currentTime:0}},get m3(){return m3},get T(){return m3T},set scene(v){scene=v},set vibe(v){vibe=v},get vibe(){return vibe}};
 function animRig(M,dt,live){
   const R=M.rig,T=m3T;
   if(live&&beats>=R.nextBeat){R.nextBeat=beats+16;let n=R.cur;while(R.acts.length>1&&n===R.cur)n=Math.floor(Math.random()*R.acts.length);
