@@ -445,7 +445,7 @@ function isLive(){return !!ac&&(mode==='mic'||mode==='tab')&&!!micStream}
 /* ---------- Beat tracker: audio-rate onset envelope -> tempo (autocorrelation) -> phase-locked beat clock ---------- */
 const BT={
   R:0,env:new Float32Array(1024),tm:new Float64Array(1024),wi:0,pl:0,ph:0,lastOn:-1,T:0,next:0,lastEst:0,cand:0,candN:0,
-  frac:0,eS:0,eL:0,dropT:0,energy:1,node:null,ons:[],LEAD:.04,
+  frac:0,eS:0,eL:0,dropT:0,energy:1,node:null,ons:[],LEAD:-.03,
   init(){if(this.node||!ac)return;const lp=ac.createBiquadFilter(),hp=ac.createBiquadFilter(),mg=ac.createChannelMerger(2),z=ac.createGain();
     lp.type='lowpass';lp.frequency.value=150;hp.type='highpass';hp.frequency.value=2500;z.gain.value=0;
     bus.connect(lp);bus.connect(hp);lp.connect(mg,0,0);hp.connect(mg,0,1);
@@ -475,17 +475,27 @@ const BT={
     else if(!fired)this.frac=Math.min(1,this.frac+dt*2);
     return {fired,onset,drop,strong};
   },
+  phaseFit(T){
+    const R=this.R,n=Math.min(this.wi,Math.round(R*4)),tEnd=this.tm[(this.wi-1)%1024];if(!tEnd||n<R*2)return;
+    let best=-1,bp=0;const steps=Math.max(8,Math.round(T*R));
+    for(let s=0;s<steps;s++){const ph=s/R;let sum=0;for(let k=0;;k++){const back=Math.round((ph+k*T)*R);if(back>=n)break;const i=(this.wi-1-back+1024*64)%1024;sum+=this.env[i]+.5*(this.env[(i+1)%1024]+this.env[(i+1023)%1024])}if(sum>best){best=sum;bp=ph}}
+    const cand=tEnd-bp+T;if(!this.next||!this.T){this.next=cand;return}
+    let d=(cand-this.next)%T;if(d>T/2)d-=T;if(d<-T/2)d+=T;this.next+=d*.5;
+  },
   estimate(){
     const R=this.R,N=Math.min(this.wi,Math.round(R*7)),x=new Float32Array(N);let mean=0;
     for(let i=0;i<N;i++){x[i]=this.env[(this.wi-N+i+1024*64)%1024];mean+=x[i]}mean/=N;for(let i=0;i<N;i++)x[i]-=mean;
-    const l0=Math.floor(R*60/185),l1=Math.ceil(R*60/68);let best=0,bl=0;const sc=[];
+    const l0=Math.floor(R*60/185),l1=Math.ceil(R*60/68);let best=0,bl=0;const sc=[],rc=[];
     for(let lag=l0;lag<=l1;lag++){let c=0;for(let i=lag;i<N;i++)c+=x[i]*x[i-lag];c/=(N-lag);
       // add the 2x lag (helps pick the real beat over off-beats)
       let c2=0;if(lag*2<N){for(let i=lag*2;i<N;i++)c2+=x[i]*x[i-lag*2];c2/=(N-lag*2)}
-      const bp=60*R/lag,w=Math.exp(-.5*(Math.log2(bp/120)/1)**2),v=(c+.5*c2)*w;sc[lag]=v;if(v>best){best=v;bl=lag}}
+      const bp=60*R/lag,w=Math.exp(-.5*(Math.log2(bp/120)/1)**2),v=(c+.5*c2)*w;sc[lag]=v;rc[lag]=c;if(v>best){best=v;bl=lag}}
     if(!bl||best<=0)return;
     let L=bl;const a=sc[bl-1],b=sc[bl],c=sc[bl+1];if(a!==undefined&&c!==undefined){const d=a-2*b+c;if(d<0)L=bl+.5*(a-c)/d}
-    const T=L/R;
+    let T=L/R;
+    const h=Math.round(bl/2);if(sc[h]!==undefined&&60*R/h<=182&&sc[h]>=.55*best)T=h/R;
+    else if(60/T<95){let h2=0,v2=-1e9;for(let lag=h-1;lag<=h+1;lag++)if(rc[lag]!==undefined&&rc[lag]>v2){v2=rc[lag];h2=lag}if(h2&&v2>=.5*rc[bl])T=h2/R}
+    this.phaseFit(T);
     if(!this.T){this.T=T;bpm=60/T;return}
     if(Math.abs(T-this.T)/this.T<.04){this.T+=(T-this.T)*.25;this.candN=0}
     else{if(this.cand&&Math.abs(T-this.cand)/this.cand<.04)this.candN++;else{this.cand=T;this.candN=1}if(this.candN>=3){this.T=T;this.next=0;this.candN=0}}
