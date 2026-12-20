@@ -248,7 +248,7 @@ const SP={cid:'',tok:'',ref:'',exp:0,me:null,webDev:null,player:null,dev:'',play
 const SPA='https://api.spotify.com/v1',SCOPES='streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state user-library-read playlist-read-private playlist-read-collaborative user-read-recently-played';
 const REDIR=location.origin+location.pathname.replace(/index\.html$/,'');
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){return ''}};
-SP.cid=ls('ndv-sp-cid');SP.tok=ls('ndv-sp-tok');SP.ref=ls('ndv-sp-ref');SP.exp=+ls('ndv-sp-exp')||0;
+SP.cid=ls('ndv-sp-cid')||'ebb46cace05c4254b265e66a8a047324';SP.tok=ls('ndv-sp-tok');SP.ref=ls('ndv-sp-ref');SP.exp=+ls('ndv-sp-exp')||0;
 const b64u=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 function saveTok(j){SP.tok=j.access_token;if(j.refresh_token)SP.ref=j.refresh_token;SP.exp=Date.now()+(j.expires_in-60)*1000;ls('ndv-sp-tok',SP.tok);ls('ndv-sp-ref',SP.ref);ls('ndv-sp-exp',String(SP.exp))}
 async function tokenReq(body){const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:SP.cid,...body})});
