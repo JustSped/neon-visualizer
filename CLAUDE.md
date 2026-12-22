@@ -2,6 +2,12 @@
 
 A music visualizer web page styled like a glowing CRT FL Studio playlist. A 3D anime girl dances on the "SCREEN" track while the waveform, scopes, spectrum and note roll react to the song. Live at https://justsped.github.io/neon-visualizer/ (GitHub Pages, `main` branch, repo root).
 
+## Layouts
+Two layouts share the audio, 3D and look code. `VIEW` (localStorage `ndv-view`) picks one; the Visuals menu has the switch.
+- **Stage (default, `stage`):** full-bleed poster scene, drawn straight into `led` by `drawStage()` -> `renderWall()`, with the CRT effect off (`crt` uniform 0). `stageBG()` draws the color field, sun and beat rings; `drawTitle()` the giant song title behind her (each letter follows one of the 24 bands in `bv`); `ribbon()` the five-line staff that wraps behind and in front of her; `sense()` finds single notes in the spectrum (`spawn()`), 10 lanes by pitch. `mkPal()` builds a palette from album-cover hues (`coverColors()`), balanced by luminance; the Color button cycles `SPALS`. `stageAuto()` keeps the Poster look and switches to the song's own look for 16 beats on drops or about every 48 beats. `quality()` lowers the render size when frames are slow. `restless()` hides the controls (`body.quiet`) after 4 s of music.
+- **Playlist (`daw`):** the original CRT FL Studio-style layout, drawn by `draw()`.
+Interface fonts are Dela Gothic One and Zen Kaku Gothic New; interface colors are the CSS variables set in `applyColor()`.
+
 ## Files
 - `index.html`: the whole app in one file (HTML, CSS and JS, no build step).
 - `steampunk-girl-rigged.glb`: the default 3D girl. Mixamo-rigged (34 bones, `mixamorig:*`) with 7 dance clips: step, snake, wave, locking, slide, robot, running. Hips x/z root motion is flattened in code. Skin weights were hand-fixed so the shorts and sweater hem don't follow the arms.
@@ -16,7 +22,7 @@ A music visualizer web page styled like a glowing CRT FL Studio playlist. A 3D a
 - **Beat tracking (`BT`):** a ScriptProcessor computes an onset envelope at about 86 Hz from low and high bands. `estimate()` finds the tempo by autocorrelation (68–185 BPM, prior near 120, with half/double-tempo correction). `phaseFit()` and the PLL keep the beat clock locked to the music. `BT.step()` fires beats; `BT.frac` is the position inside the current beat. `BT.LEAD` is the timing offset (currently -0.03 s); `BT.nudge` is the SYNC shift in ms on top of it (+ = later). `BT.autoSync()` sets it by default from where strong hits land on the clock, the output or mic latency and the frame time; the −/+ buttons switch to a manual value, saved in localStorage `ndv-sync` (no key = Auto). `BT.energy` drives drop detection.
 - **Globals the visuals use:** `beats` (count), `bs` (beat envelope), `phase`, `bpm`, `glitch`, `jump`, `dropNow`.
 - **3D (three.js 0.164.1):** `load3D()` and `setupRig()` analyse each dance clip's hips bounce (period `P`, phase `phi`). `animRig()` sets each action's time from the beat clock, so her steps land on beats, and switches dance every 16 beats or on a drop. `scene3D()` holds the cameras (bar-timed cuts between 5 angles) and `faceFX()` the eye flares and trails.
-- **Looks (`vibe`):** neon, disco, rush, daylight, noir, ink, kaleido. `chooseVibe()` auto-picks one per song from tempo, key (Krumhansl), bass share and dynamics after about 6 s. `vibeBG()` draws backgrounds, `vibePost()` and `inkPass()` the post effects. The Look button cycles them.
+- **Looks (`vibe`):** neon, disco, rush, daylight, noir, ink, kaleido. `chooseVibe()` auto-picks one per song from tempo, key (Krumhansl), bass share and dynamics after about 6 s. `vibeBG()` draws backgrounds, `vibePost()` and `inkPass()` the post effects. The Visuals menu has a tile for each (`setLook()`). The key `neon` is shown as "Poster".
 - **Spotify (`SP`):** PKCE sign-in (Client ID `ebb46cace05c4254b265e66a8a047324`, Development Mode: Premium owner, max 5 users, search limit 10, use `/playlists/{id}/items` not `/tracks`). The panel offers search, playlists, liked and recent, plus "Play on" through Spotify Connect or the Web Playback SDK in the browser.
 - **Other:** Milkdrop (Butterchurn), Style (AMV/Sketch/Clean), Color palettes, Picture upload, 3D model upload (IndexedDB `ndv`).
 - **Test hook:** `window.ndvDebug` (`bt`, `m3`, `scene`, `vibe`).
