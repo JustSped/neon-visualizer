@@ -1192,31 +1192,57 @@ const showLy=()=>{$('lyB').textContent=LY.on?'Lyrics on':'Lyrics off';$('lyB').c
 $('lyB').addEventListener('click',()=>{LY.on=!LY.on;ls('ndv-lyrics',LY.on?'1':'0');showLy()});
 for(const [id,d] of[['lyE',.1],['lyL',-.1]])$(id).addEventListener('click',()=>{LY.off=Math.round((LY.off+d)*10)/10;ls('ndv-lyoff',String(LY.off));showLy()});
 /* ---------- HEAT: how hard the song hits, 0 (slow and soft) to 1 (fast and loud). Everything in the lyric video scales with it ----------
-   1. saved from last time, or tempo + loudness looked up on Deezer when the song starts (under a second)
+   1. saved from last time, or measured when the song starts: songScan() goes through its official 30 s Deezer preview in one go, unheard and not kept (about a second)
    2. corrected by what is heard: hits per second, bass, density, tempo */
 const HEAT={v:.5,now:.5,seed:null,live:.5,sec:0,bpm:0,hits:[],id:'',saved:0,hit:0,down:0,sign:1,lb:0,cat:'mid'};
 const cl01=x=>Math.max(0,Math.min(1,x)),nrm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]+/gu,'');
-let heatDB={};try{heatDB=JSON.parse(ls('ndv-heat')||'{}')}catch(e){}
+let heatDB={};try{heatDB=JSON.parse(ls('ndv-heat2')||'{}')}catch(e){}
 /* Deezer has no CORS, only JSONP. It runs inside a sandboxed frame, so its script can't touch this page or the Spotify sign-in */
 const jsonp=u=>new Promise(res=>{const f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts');f.style.display='none';f.title='';let T;
   const end=d=>{clearTimeout(T);removeEventListener('message',h);f.remove();res(d)},h=e=>{if(e.source===f.contentWindow)end(e.data)};addEventListener('message',h);T=setTimeout(()=>end(null),6000);
   f.srcdoc='<script>function cb(d){parent.postMessage(d,"*")}<\/script><script src="'+u.replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'"><\/script>';document.body.append(f)});
 const heatOf=(b,g)=>{const B=b?cl01((b-78)/82):null,G=Number.isFinite(g)&&g?cl01((g+11.5)/5.5):null;return B===null?G:G===null?B:B*.42+G*.58};
 function heatSeed(b,g){b=+b||0;while(b>185)b/=2;while(b&&b<68)b*=2;HEAT.bpm=b;const s=heatOf(b,+g);if(s!==null)HEAT.seed=s;if(HEAT.sec<4&&s!==null)HEAT.v=s}
+/* listens to 30 s of a song in one go: tempo, how often and how hard it hits. x = mono samples, sr = sample rate */
+function songScan(x,sr){
+  const H=Math.round(sr/100),n=Math.floor(x.length/H),B=[new Float32Array(n),new Float32Array(n),new Float32Array(n)],k1=1-Math.exp(-2*Math.PI*140/sr),k2=1-Math.exp(-2*Math.PI*2500/sr);let a=0,a2=0,c=0,c2=0,tot=0;
+  for(let f=0,i=0;f<n;f++){let L=0,M=0,U=0;for(let j=0;j<H;j++,i++){const s=x[i];a+=(s-a)*k1;a2+=(a-a2)*k1;c+=(s-c)*k2;c2+=(c-c2)*k2;const u=s-c2,m=c2-a2;L+=a2*a2;M+=m*m;U+=u*u}B[0][f]=Math.sqrt(L/H);B[1][f]=Math.sqrt(M/H);B[2][f]=Math.sqrt(U/H);tot+=L+M+U}
+  const mean=v=>v.reduce((p,q)=>p+q,0)/v.length,rms=Math.sqrt(tot/x.length)||1e-6,on=B.map(v=>{const o=new Float32Array(n),e=mean(v)*.1+1e-6;for(let i=2;i<n;i++)o[i]=Math.max(0,Math.log(v[i]+e)-Math.log(v[i-2]+e));return o});
+  // hits: local peaks of the rise, per band
+  const hits=(o,th)=>{let k=0,s=0,last=-99;for(let i=2;i<n-2;i++)if(o[i]>th&&o[i]>=o[i-1]&&o[i]>o[i+1]&&i-last>7){k++;s+=o[i];last=i}return[k/(n/100),k?s/k:0]};
+  const kick=hits(on[0],.8),snap=hits(on[1],.7),hat=hits(on[2],.7);
+  // tempo: autocorrelation of the summed rise, scored over four multiples
+  const e=new Float32Array(n);for(let i=0;i<n;i++)e[i]=on[0][i]*1.2+on[1][i]+on[2][i]*.6;const m=mean(e);for(let i=0;i<n;i++)e[i]-=m;
+  const ac=l=>{const j=Math.floor(l),w=l-j;let p=0,q=0;for(let i=0;i+j+1<n;i++){p+=e[i]*e[i+j];q+=e[i]*e[i+j+1]}return(p*(1-w)+q*w)/(n-j)},z=ac(0)||1;let best=0,bpm=0;
+  const sc=b=>{const l=6000/b;return(ac(l)+.7*ac(l*2)+.5*ac(l*4))/z*Math.exp(-.5*(Math.log2(b/122)/.75)**2)};
+  for(let b=70;b<=182;b+=1){const v=sc(b);if(v>best){best=v;bpm=b}}for(let b=bpm-1,c0=bpm;b<=c0+1;b+=.1){const v=sc(b);if(v>best){best=v;bpm=b}}
+  const bass=mean(B[0])/rms,air=mean(B[2])/rms,srt=[...B[0]].sort((p,q)=>p-q),dyn=srt[Math.floor(n*.9)]/(srt[Math.floor(n*.3)]+rms*.05);
+  return{bpm,sure:best,lufs:20*Math.log10(rms),kick:kick[0],kickS:kick[1],snap:snap[0],snapS:snap[1],hat:hat[0],hatS:hat[1],bass,air,dyn}}
+
+/* weights fitted by hand-ranked songs: loudness, bass share, tempo, hi-hats. g = loudness of the whole track */
+function scanHeat(f,g,b){b=b||f.bpm;if(b<85)b*=2;const loud=Math.max(f.lufs,g?g+1.5:-99),p=.206+.128*cl01((loud+11)/8)+.223*cl01((f.bass-.25)/.5)+.227*cl01((b-85)/75)+.189*cl01((f.hat-.3)/3.2);return cl01(.5+(p-.53)*1.5)}
+async function scanURL(u){try{const r=await fetch(u);if(!r.ok)return null;const b=await new OfflineAudioContext(1,1,22050).decodeAudioData(await r.arrayBuffer()),x=new Float32Array(b.length),C=b.numberOfChannels;for(let c=0;c<C;c++){const d=b.getChannelData(c);for(let i=0;i<x.length;i++)x[i]+=d[i]/C}return songScan(x,b.sampleRate)}catch(e){return null}}
 async function heatStart(n){
-  const id=n.id;Object.assign(HEAT,{id,seed:null,bpm:0,sec:0,hits:[],live:.5,saved:0});const c=heatDB[id];
-  if(Array.isArray(c)){HEAT.bpm=+c[0]||0;HEAT.seed=HEAT.v=cl01(+c[1]);return}
-  const nm=cleanName(n.name||''),ar=(n.sub||'').split(/,|•|&| feat/)[0].trim(),ok=x=>x&&nrm(x.title).startsWith(nrm(nm).slice(0,14))&&(!ar||nrm(x.artist&&x.artist.name).includes(nrm(ar))||nrm(n.sub).includes(nrm(x.artist&&x.artist.name)));
-  let hit=[];for(const q of[`artist:"${ar}" track:"${nm}"`,`${ar} ${nm}`]){const r=await jsonp('https://api.deezer.com/search?limit=8&output=jsonp&callback=cb&q='+encodeURIComponent(q));if(HEAT.id!==id)return;hit=((r&&r.data)||[]).filter(ok);if(hit.length)break}
-  const r=(await Promise.all(hit.slice(0,3).map(x=>jsonp('https://api.deezer.com/track/'+(+x.id)+'?output=jsonp&callback=cb')))).filter(Boolean);if(HEAT.id!==id||!r.length)return;
-  const b=r.find(x=>+x.bpm>0);heatSeed(b?b.bpm:0,r[0].gain)}
+  const id=n.id;Object.assign(HEAT,{id,seed:null,bpm:0,sec:0,hits:[],live:.5,saved:0,scan:null,src:''});const c=heatDB[id],gone=()=>HEAT.id!==id;
+  if(Array.isArray(c)){HEAT.bpm=+c[0]||0;HEAT.seed=HEAT.v=cl01(+c[1]);HEAT.src='saved';return}
+  const full=n.name||'',nm=cleanName(full),who=(n.sub||'').split(/,|•/).map(s=>s.trim()).filter(Boolean),ar=who[0]||'';
+  const ok=x=>x&&x.artist&&nrm(x.title).startsWith(nrm(nm).slice(0,14))&&(!who.length||who.some(a=>{const p=nrm(a),q=nrm(x.artist.name);return p&&q&&(p.includes(q)||q.includes(p))}));
+  // same version = same length, so a sped-up or slowed edit never gets the original's tempo
+  const off=x=>n.dur?Math.abs(x.duration-n.dur/1000):0;let hit=[];
+  for(const q of[`${ar} ${full}`,`artist:"${ar}" track:"${nm}"`,`${ar} ${nm}`]){const r=await jsonp('https://api.deezer.com/search?limit=10&output=jsonp&callback=cb&q='+encodeURIComponent(q));if(gone())return;hit=hit.concat(((r&&r.data)||[]).filter(ok));if(hit.some(x=>off(x)<4))break}
+  hit.sort((a,b)=>off(a)-off(b));const x=hit[0];if(!x||off(x)>25)return;
+  const info=jsonp('https://api.deezer.com/track/'+(+x.id)+'?output=jsonp&callback=cb'),pv=typeof x.preview==='string'&&/^https:\/\/[\w.-]+\.dzcdn\.net\//.test(x.preview)?scanURL(x.preview):null;
+  const f=await pv;if(gone())return;
+  if(f){let b=f.bpm<85?f.bpm*2:f.bpm;HEAT.scan=f;HEAT.bpm=f.sure>.3?b:0;HEAT.seed=scanHeat(f,0,0);HEAT.src='scan';if(HEAT.sec<4)HEAT.v=HEAT.seed}
+  const t=await info;if(gone()||!t)return;const b=+t.bpm||0,g=+t.gain||0;
+  if(f){HEAT.seed=scanHeat(f,g,b);if(HEAT.sec<4)HEAT.v=HEAT.seed;if(!HEAT.bpm&&b)HEAT.bpm=b}else{heatSeed(b,g);HEAT.src='tags'}}
 function heatStep(ev,live,dt,t){
   if(live){HEAT.sec+=dt;if(ev&&ev.strong)HEAT.hits.push(t);while(HEAT.hits.length&&t-HEAT.hits[0]>5)HEAT.hits.shift();
     const rate=HEAT.hits.length/Math.max(2.5,Math.min(5,HEAT.sec)),bass=(bv[0]+bv[1]+bv[2]+bv[3]+bv[4])/5,den=bv.reduce((a,b)=>a+b,0)/BN;
     const L=cl01((.34*cl01((rate-.4)/2)+.2*cl01((bass-.3)/.45)+.2*cl01((den-.22)/.33)+.26*(bpm?cl01((bpm-78)/82)*(.3+.7*cl01(den/.25)):.5)-.12)/.48);HEAT.raw=[rate,bass,den];
     if(den>.05)HEAT.live+=(L-HEAT.live)*Math.min(1,dt*(HEAT.sec<6?2:.3)); // hold through silence
-    const goal=HEAT.seed===null?HEAT.live:HEAT.seed*.7+HEAT.live*.3;if(HEAT.sec>1)HEAT.v+=(goal-HEAT.v)*Math.min(1,dt*(HEAT.seed===null&&HEAT.sec<8?3:.5));
-    if(!HEAT.saved&&HEAT.sec>25&&bpm&&HEAT.id){HEAT.saved=1;heatDB[HEAT.id]=[Math.round(bpm*10)/10,Math.round(HEAT.v*100)/100];const k=Object.keys(heatDB);if(k.length>300)delete heatDB[k[0]];ls('ndv-heat',JSON.stringify(heatDB))}}
+    const goal=HEAT.seed===null?HEAT.live:HEAT.seed*.65+HEAT.live*.35;if(HEAT.sec>1)HEAT.v+=(goal-HEAT.v)*Math.min(1,dt*(HEAT.seed===null&&HEAT.sec<8?3:.5));
+    if(!HEAT.saved&&HEAT.sec>25&&bpm&&HEAT.id){HEAT.saved=1;heatDB[HEAT.id]=[Math.round(bpm*10)/10,Math.round(HEAT.v*100)/100];const k=Object.keys(heatDB);if(k.length>300)delete heatDB[k[0]];ls('ndv-heat2',JSON.stringify(heatDB))}}
   // quiet parts calm down, big parts push further
   HEAT.now+=(cl01(HEAT.v*(live?Math.max(.6,Math.min(1.3,.4+.6*BT.energy)):.6)+dropNow*.25)-HEAT.now)*Math.min(1,dt*3);
   HEAT.cat=HEAT.cat==='hard'?(HEAT.v<.52?'mid':'hard'):HEAT.cat==='soft'?(HEAT.v>.45?'mid':'soft'):HEAT.v>.58?'hard':HEAT.v<.39?'soft':'mid';
@@ -1248,7 +1274,10 @@ function fig(w,h,t,dt,c,sil){
   if(M.vrm)animVRM(M,dt,live);else if(M.rig)animRig(M,dt,live);else if(M.dance){animDance(M,live,dt);animEyes(M)}
   if(M.booth)M.booth.g.visible=false;if(M.rig)M.rig.ring.visible=false;for(const e of M.eyes||[])e.glow.visible=e.core.visible=!sil;
   M.hemi.intensity=1.5;M.key.intensity=1.5+bs*.3;M.key.position.set(1,2,3);M.rim.color.set(c.rim||'#ffffff');
-  const cam=M.camera,asp=w/h,a=c.yaw+Math.sin(t*.3)*.08,d=c.d/Math.min(1,asp);cam.clearViewOffset();cam.fov=30-bs*1.4-HEAT.hit*HEAT.now*3.5;cam.aspect=asp;cam.position.set(Math.sin(a)*d,c.cy,Math.cos(a)*d);cam.lookAt(c.x||0,c.y,0);cam.updateProjectionMatrix();
+  const cam=M.camera,asp=w/h,a=c.yaw+Math.sin(t*.3)*.08,d=c.d/Math.min(1,asp);cam.clearViewOffset();cam.fov=30-bs*1.4-HEAT.hit*HEAT.now*3.5;cam.aspect=asp;let ox=0,oy=0,oz=0;
+  // close shots follow her head, so a lean or a crouch never leaves the frame
+  if(M.rig&&M.rig.head){M.pivot.updateMatrixWorld(true);const p=M.rig.head.getWorldPosition(M.hv||(M.hv=cam.position.clone()));M.hy=Math.max(M.hy||0,p.y);const g=[p.x,p.y-M.hy,p.z],o=M.ho||(M.ho=g.slice()),e=TV.fn!==TV.n?1:Math.min(1,dt*7);TV.fn=TV.n;for(let i=0;i<3;i++)o[i]+=(g[i]-o[i])*e;const k=c.d<1.7?1:c.d<2.1?.75:c.d<3?.4:0;ox=o[0]*k;oy=o[1]*k;oz=o[2]*k}
+  cam.position.set(Math.sin(a)*d+ox,c.cy+oy,Math.cos(a)*d+oz);cam.lookAt((c.x||0)+ox,c.y+oy,oz);cam.updateProjectionMatrix();
   try{M.renderer.render(M.scene,cam)}catch(e){}
   if(M.booth)M.booth.g.visible=true;for(const e of M.eyes||[])e.glow.visible=e.core.visible=true;
   return M.canvas}
