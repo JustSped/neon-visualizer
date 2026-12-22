@@ -1219,7 +1219,7 @@ function heatStep(ev,live,dt,t){
     if(!HEAT.saved&&HEAT.sec>25&&bpm&&HEAT.id){HEAT.saved=1;heatDB[HEAT.id]=[Math.round(bpm*10)/10,Math.round(HEAT.v*100)/100];const k=Object.keys(heatDB);if(k.length>300)delete heatDB[k[0]];ls('ndv-heat',JSON.stringify(heatDB))}}
   // quiet parts calm down, big parts push further
   HEAT.now+=(cl01(HEAT.v*(live?Math.max(.6,Math.min(1.3,.4+.6*BT.energy)):.6)+dropNow*.25)-HEAT.now)*Math.min(1,dt*3);
-  HEAT.cat=HEAT.cat==='hard'?(HEAT.v<.52?'mid':'hard'):HEAT.cat==='soft'?(HEAT.v>.38?'mid':'soft'):HEAT.v>.58?'hard':HEAT.v<.32?'soft':'mid';
+  HEAT.cat=HEAT.cat==='hard'?(HEAT.v<.52?'mid':'hard'):HEAT.cat==='soft'?(HEAT.v>.45?'mid':'soft'):HEAT.v>.58?'hard':HEAT.v<.39?'soft':'mid';
   HEAT.hit*=Math.exp(-dt*(5+5*HEAT.now));HEAT.down*=Math.exp(-dt*7);
   if(live&&beats!==HEAT.lb){HEAT.lb=beats;HEAT.hit=beats%4===0?1:.8;if(beats%4===0)HEAT.down=1;HEAT.sign*=-1;TV.pulse=true}}
 /* ---------- VIDEO VIEW: 9:16. Top = a lyric edit, bottom = the song's notes. Both scale with HEAT ---------- */
